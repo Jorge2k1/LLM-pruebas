@@ -13,22 +13,30 @@ Un descapotable blanco con 5 colegas (Adriana, Berta, Amalia, Borja, Jorge) esqu
 - **Pantallas**: `state` = `menu | players | select | play | pause | crash | over`.
 
 ## Generador de tráfico (la parte delicada)
-Todo el tráfico va a la misma velocidad (`TRAFFIC_SPEED`), así que se genera en un "marco del tráfico": coordenada `u` en px, donde `relU` es lo que has avanzado tú y un coche se ve en `y = PY - (u - relU)`.
+Inspirado en Crossy Road: el tráfico está vivo y hay que calcular el momento, no solo encontrar el hueco.
 
-`genSegment()` crea la carretera por tramos de `SEG = 640` px, por delante de la pantalla:
-1. **Caminos** (`heads`): una cabeza principal, el camino que siempre existe, y a veces una rama falsa. Las bifurcaciones ocurren al azar y la rama buena también se elige al azar. El camino gira en "frases" de 1 a 4 giros con pausas variables. Restricciones:
-   - `refill`: no se vuelve a un carril recién dejado hasta que quepa un coche entre medias, para que no se formen pasillos dobles.
-   - Dos caminos no van en carriles contiguos, salvo justo al separarse (`grace`).
-   - `LcP` es el espacio para cambiar de carril. Se calcula con la velocidad prevista al llegar a ese punto.
-   - Los intervalos libres se guardan en `corridor`.
-2. **Relleno**: en cada carril se ponen coches casi pegados en todo lo que no sea camino.
-3. **Comprobación** (`pathCheck`): búsqueda por carriles que garantiza que existe un camino recorrible a tu velocidad. Se solapa con el tramo anterior mediante una franja (`BAND`), para no perder a quien está a mitad de un cambio de carril. Si falla, quita coches al azar; en las pruebas no ha fallado nunca.
+**Todo es determinista.** Tu velocidad solo depende del tiempo de partida (`gt`), así que `Pat(T)` y `Vat(T)` dan tu posición y velocidad en cualquier instante (tabla precalculada `kinV/kinP`). Cada coche tiene una trayectoria fija `pos(c, T) = y0 + s·(T − tm)`, donde `tm` es el instante en que te lo cruzas. En pantalla: `y = PY − (pos − dist)·PPM`.
 
-Parámetros para ajustar la dificultad: `Lc` (tiempo de reacción: 0,22 s → 0,14 s), las pausas entre frases, `pFork` (frecuencia de bifurcaciones), la longitud de las ramas falsas, la probabilidad de callejones cortos y `difficulty()`.
+**Qué hay en la carretera** (`spawnChunk`):
+- Cada carril tiene su propia velocidad (`lanesSt[l].s`, fracción de tu velocidad) y la cambia cada pocos segundos. Los huecos de carriles vecinos se acercan y se alejan.
+- Coches normales con huecos aleatorios (a veces casi pegados, "convoyes").
+- `to/tc/cd`: **volantazos**, con intermitente desde 0,95 s antes.
+- `kind: 'kami'`: **kamikazes** en dirección contraria (velocidad negativa). Avisan con un triángulo "¡CONTRAMANO!" arriba del carril antes de entrar.
+- `kind: 'broken'`: coche **averiado** parado, con warnings y humo.
+- `kind: 'works'`: **obras** que cierran un tramo de carril.
+- `clash()` impide que dos coches se pisen mientras están en pantalla.
+
+**Zonas** (`ZONES`, `planZones`), como los biomas de Crossy Road, cada 420–680 m y con cartel al entrar: Tráfico fluido, Hora punta, Domingueros, ¡Kamikazes!, Obras y Pique de tuneados. Se desbloquean por distancia (`ZONE_UNLOCK`). A partir de 2,2 km se mezclan dos zonas.
+
+**Salida garantizada** (`genChunk`): se genera por tramos de 1 s de "tu" tiempo, con 13 s de antelación (`LEAD`). `blk[carril][paso]` marca cuándo cada carril está ocupado a tu altura (pasos de `DT = 0,02 s`). La búsqueda carril × tiempo (`forward` / `backward`) permite quedarse o cambiar a un carril vecino. Cambiar exige los dos carriles libres durante `c` pasos (0,24 s → 0,16 s según la dificultad). Regla: toda posición alcanzable al principio del tramo que tenía futuro debe seguir teniéndolo con los coches nuevos. Si no, se quitan coches nuevos cerca de donde se corta el camino. Así los callejones sin salida son cortos y se ven en pantalla.
+
+**Dónde ajustar la dificultad** (en `spawnChunk`): `tight` (probabilidad de coches pegados), la fórmula de `gap`, `pLC` (volantazos), `pK` (kamikazes), `pB` (averiados), `pW` (obras), `intro` (suavidad de los primeros 450 m), las `slow` de cada zona (rango de velocidades) y el margen `c` de `genChunk`.
+
+**Pruebas hechas**: un bot que lo sabe todo sobrevivió 8 de 8 partidas hasta 7 km (la salida existe siempre). Un bot "humano" que solo ve la pantalla y reacciona en 0,2 s llega a una mediana de ~1,9 km (con la versión anterior, ~4,6 km). Con 0,3 s de reacción, ~1,1 km (antes, ~1,5 km).
 
 ## Cosas pendientes que pidió el usuario
 - Habilidades para el resto de personajes (solo Amalia tiene).
-- Seguir subiendo la dificultad y la imprevisibilidad de los caminos sin que deje de existir siempre una salida.
+- (Hecho) Dificultad tipo Crossy Road. Se puede seguir afinando con los parámetros de arriba.
 - Revisar en pantalla real los tamaños tras pasar a 6 carriles (coches y carteles de KM).
 
 ## Ojo

@@ -215,10 +215,9 @@
   const laneX = i => ROAD_L + LANE * i + LANE / 2;
   const GR = ROAD_L - 14;   // ancho útil del arcén para árboles y casas
   const FONT = '"Titan One","Arial Black",Impact,sans-serif';
-  const TRAFFIC_SPEED = 12.5;
   const V0 = 38;   // velocidad inicial (≈ 91 km/h en el marcador)
   // aceleración: fuerte al principio y cada vez más suave, pero nunca para (sin velocidad máxima)
-  const accel = sp => 0.32 + 1.9 * Math.exp(-(sp - V0) / 28);   // todo el tráfico va a la misma velocidad: los huecos no se cierran solos
+  const accel = sp => 0.32 + 1.9 * Math.exp(-(sp - V0) / 28);
   const PSCALE = 0.78;   // tamaño del descapotable (1 = original)
   const CAR_COLORS = ['#e63946', '#2a9d8f', '#f4a261', '#457b9d', '#8d5fd3', '#f1c40f', '#2ecc71', '#e76f51', '#35545e', '#ff7aa8'];
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -249,7 +248,7 @@
   }
   buildPeople();
 
-  let state = 'menu', dist = 0, v = 25, t = 0, relU = 0, cars = [], parts = [], pending = [], genEnd = 0, entry = null, prevU0 = 0, prevLc = 0, corridor = [], blockers = [], pathU = 0, pathLane = 1, pathDir = 0, pathPrev = -1, pathMood = null, phraseLeft = 0, phraseDir = 1, heads = [], lastLeft = LANES.map(() => -1e9), laneEnd = LANES.map(() => -1e9);
+  let state = 'menu', dist = 0, v = 25, t = 0, cars = [], parts = [];
   let abT = 0, abCd = 0, abGrace = 0, booms = [];
   let player, shake = 0, crashT = 0, best = 0, newRecord = false, puffT = 0, crash = null, lastKm = 0;
 
@@ -507,12 +506,12 @@
   }
 
   function reset() {
-    dist = 0; v = V0; t = 0; cars = []; parts = []; relU = 0; pending = []; genEnd = PY + 60; prevU0 = genEnd - 640; prevLc = 0; entry = null; corridor = []; blockers = []; pathDir = 0; pathPrev = -1; pathMood = null; phraseLeft = 0; lastLeft = LANES.map(() => -1e9); heads = [{ lane: 2 + (Math.random() * 2 | 0), u: genEnd, phraseLeft: 0, phraseDir: 1, decoy: false }]; laneEnd = LANES.map(() => -1e9);
+    dist = 0; v = V0; t = 0; cars = []; parts = [];
     shake = 0; crashT = 0; crash = null; puffT = 0; lastKm = 0; abT = 0; abCd = 0; abGrace = 0; booms = [];
     player = { lane: 2 + (Math.random() * 2 | 0), x: 0, rot: 0 };
     player.x = laneX(player.lane);
+    resetTraffic();
   }
-  reset();
 
   function screens() {
     menuEl.classList.toggle('hidden', state !== 'menu');
@@ -585,160 +584,277 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') state = 'pause'; });
 
   /* ---------- tráfico ---------- */
-  /* ---------- Generador de tráfico con salida garantizada ----------
-     Cada carril genera sus coches por su cuenta (sueltos, escalonados, a veces pegados).
-     La carretera se crea por tramos por delante de la pantalla. Antes de soltar un tramo se
-     comprueba, con una búsqueda por carriles, que hay al menos un camino para cruzarlo teniendo
-     en cuenta tu velocidad y el tiempo que se tarda en cambiar de carril. Si no lo hay, se quitan
-     coches hasta que lo haya. Además, desde cada carril por el que se puede entrar al tramo
-     existe salida, así que no hay trampas escondidas fuera de la pantalla.
-     Coordenada u: posición en píxeles dentro del "marco del tráfico" (todo el tráfico va igual de rápido).
-     relU: cuánto has avanzado tú en ese marco. Un coche en u se ve en y = PY - (u - relU). */
-  const difficulty = () => clamp(0.22 + dist / 6000 * 0.78, 0, 1);
-  const SEG = 640, DU = 5, BAND = 200;   // DU divide a SEG y a BAND: las celdas de tramos seguidos coinciden
+  /* ---------- Tráfico vivo (inspirado en Crossy Road) con salida garantizada ----------
+     Cada carril lleva su propio ritmo: su velocidad cambia cada pocos segundos, así que los huecos
+     de carriles vecinos se acercan y se alejan entre sí y hay que calcular el momento de cambiarse.
+     Además hay sorpresas que se anuncian: coches que dan un volantazo (con intermitente), kamikazes en
+     dirección contraria (con aviso arriba), coches averiados (con warning) y obras que cierran un carril.
+     La carretera va por "zonas" (como los biomas de Crossy Road), cada una con sus peligros, y
+     todo se aprieta a medida que avanzas.
+     Todo es determinista: tu posición en cada instante, P(T), se conoce de antemano (la aceleración no
+     depende de nada más) y cada coche tiene una trayectoria fija pos(T). Así se puede comprobar, antes
+     de que nada salga en pantalla, que existe un camino (carril × tiempo) para seguir vivo. Si no, se
+     quitan coches del tramo nuevo hasta que lo haya. */
+  const difAt = d => clamp(0.22 + d / 6000 * 0.78, 0, 1);
   const typeDims = { mini: [48, 80], car: [52, 100], van: [56, 118], truck: [58, 150] };
-  const pickType = (pm, pc, pv) => { const q = Math.random(); return q < pm ? 'mini' : q < pm + pc ? 'car' : q < pm + pc + pv ? 'van' : 'truck'; };
-  // Busca caminos por la carretera conocida, de w0 a uEnd. 'band' son las posiciones alcanzables
-  // (carril × celda) en la franja [w0, w0+BAND] que dejó la comprobación anterior: así no se pierde
-  // a quien está a mitad de un cambio de carril en la junta entre tramos.
-  // Antes de uSwitch usa el espacio de cambio del tramo anterior (LcOld), después el nuevo (Lc).
-  function pathCheck(segCars, w0, band, LcOld, Lc, uSwitch, uEnd, uNext) {
-    const N = Math.round((uEnd - w0) / DU), B = BAND / DU, ph = 50 * PSCALE - 4;
-    const clear = LANES.map(() => new Uint8Array(N + 1).fill(1));
-    for (const c of pending.concat(segCars)) {
-      const a = c.u - c.len / 2 - ph, b = c.u + c.len / 2 + ph;
-      if (b < w0 || a > uEnd) continue;
-      const i0 = Math.max(0, Math.floor((a - w0) / DU)), i1 = Math.min(N, Math.ceil((b - w0) / DU));
-      for (let k = i0; k <= i1; k++) clear[c.lane][k] = 0;
-    }
-    const pre = clear.map(row => { const p = new Int32Array(N + 2); for (let k = 0; k <= N; k++) p[k + 1] = p[k] + row[k]; return p; });
-    const okRange = (l, a, b) => pre[l][b + 1] - pre[l][a] === b - a + 1;
-    const stOld = Math.max(1, Math.ceil(LcOld / DU)), stNew = Math.max(1, Math.ceil(Lc / DU)), kSw = (uSwitch - w0) / DU;
-    const reach = LANES.map(() => new Uint8Array(N + 1));
-    for (let l = 0; l < NL; l++) {
-      if (!band) { reach[l][0] = clear[l][0]; continue; }
-      for (let k = 0; k <= B; k++) if (band[l][k] && clear[l][k]) reach[l][k] = 1;
-    }
-    for (let k = 0; k < N; k++) {
-      const steps = k < kSw ? stOld : stNew;
-      for (let l = 0; l < NL; l++) {
-        if (!reach[l][k]) continue;
-        if (clear[l][k + 1]) reach[l][k + 1] = 1;
-        const e = k + steps;
-        if (e <= N) for (const l2 of [l - 1, l + 1]) if (l2 >= 0 && l2 < NL && okRange(l, k, e) && okRange(l2, k, e)) reach[l2][e] = 1;
-      }
-    }
-    if (!LANES.some(l => reach[l][N])) return null;
-    const o = Math.round((uNext - w0) / DU);
-    return { next: reach.map(row => row.slice(o, o + B + 1)) };
-  }
-  /* Generador tipo laberinto:
-     1) Se diseña un camino de UN carril que gira muy a menudo (sin ritmo fijo, a veces en S).
-     2) Todo lo demás se llena de coches casi pegados: no quedan pasillos anchos ni sitios donde descansar.
-     3) En muchos giros el carril que dejas sigue abierto un poco y luego se cierra: callejones sin salida.
-     4) Una comprobación final asegura que el camino existe y se puede recorrer a tu velocidad. */
   const TYPE_W = { mini: 0.3, car: 0.4, van: 0.2, truck: 0.1 };
-  function genSegment() {
-    const u0 = genEnd, u1 = u0 + SEG, dif = difficulty();
-    const ahead = (u0 - relU) / PPM, relNow = Math.max(4, v - TRAFFIC_SPEED);
-    const rel = v + accel(v) * ahead / relNow - TRAFFIC_SPEED + 2;   // velocidad prevista al llegar aquí
-    const relPx = rel * PPM;
-    const Lc = (0.22 - 0.08 * dif) * relPx + 18;   // espacio que necesitas para cambiar un carril (0,22 s → 0,14 s)
-    const margin = 50 * PSCALE - 6 + 6;            // distancia mínima de un coche al camino (el choque es a 50·escala − 6)
-    const refill = typeDims.mini[1] + 2 * margin + 12;   // hueco mínimo para meter un coche entre dos pasadas del camino
-    // 1) Caminos de un carril, planeados por delante. Hay una "cabeza" principal (el camino que siempre existe)
-    //    y, a veces, ramas: en un giro el camino se abre a los dos lados y no sabes cuál es el bueno.
-    //    La rama falsa sigue un rato (con sus propios giros) y acaba cortada por coches: callejón largo.
-    const valid = n => n >= 0 && n < NL;
-    const maxHeads = 2, pFork = 0.1 + 0.08 * dif;
-    const kill = h => { lastLeft[h.lane] = Math.max(lastLeft[h.lane], h.u); heads.splice(heads.indexOf(h), 1); };
-    for (let guard = 0; guard < 400 && Math.min(...heads.map(h => h.u)) < u1 + 700; guard++) {
-      const h = heads.reduce((a, b) => a.u <= b.u ? a : b);
-      if (h.decoy && h.u >= h.endAt) { kill(h); continue; }          // fin de la rama falsa: queda cortada
-      // velocidad que llevarás cuando llegues a este punto del camino
-      const tA = Math.max(0, h.u - relU) / (relNow * PPM), relA = (v + accel(v) * tA - TRAFFIC_SPEED + 2) * PPM;
-      const LcP = ((0.22 - 0.08 * dif) * relA + 18) * 1.15 + 12;
-      const others = heads.filter(o => o !== h);
-      const inGrace = o => (o.grace || 0) > h.u || (h.grace || 0) > h.u;   // recién separados: pueden ir juntos un momento
-      const near = n => others.some(o => Math.abs(o.lane - n) < 2 && !inGrace(o));   // dos caminos no van en carriles contiguos
-      // "Frases": 1 a 4 giros seguidos en el mismo sentido (casi sin pausa) y luego una pausa de duración muy variable
-      let run, nl;
-      const pd = h.phraseDir;
-      if (h.phraseLeft > 0 && valid(h.lane + pd) && lastLeft[h.lane + pd] + refill <= h.u + 0.04 * relA && !near(h.lane + pd)) {
-        run = Math.random() * 0.04 * relA; nl = h.lane + pd; h.phraseLeft--;
-      } else {
-        const r = Math.random();
-        run = (r < 0.38 ? Math.random() * 0.06 : r < 0.62 ? 0.08 + Math.random() * 0.2 : r < 0.88 ? 0.3 + Math.random() * 0.25 : 0.55 + Math.random() * 0.35) * relA * (1 - 0.25 * dif);
-        let opts = [h.lane - 1, h.lane + 1].filter(valid).map(n => ({ n, need: Math.max(0, lastLeft[n] + refill - (h.u + run)) }));
-        const apart = opts.filter(o => !near(o.n));
-        if (apart.length) opts = apart;
-        else if (h.decoy) { kill(h); continue; }                       // la rama falsa no tiene sitio: se corta aquí
-        const free = opts.filter(o => o.need === 0);
-        if (free.length) nl = free[Math.random() * free.length | 0].n;
-        else { const o = opts.reduce((a, b) => a.need <= b.need ? a : b); nl = o.n; run += o.need; }   // espera lo mínimo
-        h.phraseDir = nl - h.lane;
-        const q = Math.random(); h.phraseLeft = q < 0.4 ? 0 : q < 0.7 ? 1 : q < 0.9 ? 2 : 3;   // giros extra en esta frase
-      }
-      if (!h.decoy) for (const o of others.slice()) if (o.decoy && Math.abs(o.lane - nl) < 2 && !inGrace(o)) kill(o);   // el bueno manda: la rama falsa que estorba se corta
-      const x0 = h.u + run, x1 = x0 + LcP * (Math.random() < 0.3 ? 1 + Math.random() * 0.9 : 1);   // a veces el hueco para cambiar es más largo
-      corridor.push([h.lane, h.u, x0], [h.lane, x0, x1], [nl, x0, x1]);
-      // bifurcación: en este giro el camino también sigue recto, y esa rama gira luego hacia el otro lado
-      if (!h.decoy && heads.length < maxHeads && Math.random() < pFork && !others.some(o => Math.abs(o.lane - h.lane) < 2)) {
-        const len = (0.3 + Math.random() * 0.55) * relA;
-        const b = { lane: h.lane, u: x1, phraseLeft: 1, phraseDir: h.lane - nl, decoy: true, endAt: x1 + len, grace: x1 + 2 * LcP + 0.15 * relA };
-        h.grace = b.grace;
-        if (Math.random() < 0.5) { b.decoy = false; h.decoy = true; h.endAt = x1 + len; }   // cuál es la buena: al azar
-        heads.push(b);
-        h.u = x1; h.lane = nl;          // el carril viejo sigue abierto: lo usa la rama
-        continue;
-      }
-      let leftAt = x1;
-      if (Math.random() < 0.25 + 0.15 * dif) {                   // callejón corto: el carril que dejas sigue abierto un poco
-        leftAt = x1 + Math.min(110, (0.05 + Math.random() * 0.15) * relA);
-        corridor.push([h.lane, x1, leftAt]);
-      }
-      lastLeft[h.lane] = leftAt;
-      h.u = x1; h.lane = nl;
+  const pickType = (allowed) => {
+    const list = allowed || Object.keys(TYPE_W);
+    let q = Math.random() * list.reduce((a, t) => a + TYPE_W[t], 0);
+    for (const t of list) { q -= TYPE_W[t]; if (q <= 0) return t; }
+    return list[0];
+  };
+
+  // --- tu movimiento, calculado de antemano (la velocidad solo depende del tiempo de partida) ---
+  const KH = 0.01;
+  let kinV = [V0], kinP = [0];
+  function kinTo(i) {
+    while (kinV.length <= i + 1) {
+      const j = kinV.length - 1, a = kinV[j], am = a + accel(a) * KH / 2, b = a + accel(am) * KH;
+      kinV.push(b); kinP.push(kinP[j] + (a + b) / 2 * KH);
     }
-    corridor = corridor.filter(c => c[2] > u0 - 2500);
-    // 2) relleno: en cada carril, coches casi pegados en todo lo que no sea camino
-    const kept = [];
+  }
+  function kinAt(arr, T) {
+    const x = T / KH, i = Math.floor(x); kinTo(i);
+    return arr[i] + (arr[i + 1] - arr[i]) * (x - i);
+  }
+  const Pat = T => T <= 0 ? V0 * T : kinAt(kinP, T);   // metros recorridos en el instante T
+  const Vat = T => T <= 0 ? V0 : kinAt(kinV, T);       // velocidad en el instante T
+
+  // --- trayectorias ---
+  const DT = 0.02;                          // paso de la comprobación (s)
+  const PHALF = (50 * PSCALE - 6) / PPM;   // medio descapotable a efectos de choque (m)
+  const MARGIN = 0.8;                      // holgura extra de la comprobación (m)
+  const GAPMIN = 1.5;                      // separación mínima entre dos coches del mismo carril (m)
+  const CH = 1, BAND = 1.8, EXT = 1.4, LEAD = 13;
+  const CD = 0.75;                         // lo que tarda un coche en cambiar de carril (s)
+  const pos = (c, T) => c.y0 + c.s * (T - c.tm);
+  const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+  const carX = c => c.to < 0 ? laneX(c.lane) : laneX(c.lane) + (laneX(c.to) - laneX(c.lane)) * smooth((gt - c.tc) / c.cd);
+  const lanesOf = c => c.to < 0 ? [c.lane] : [c.lane, c.to];
+  // intervalo de tiempo en que el coche ocupa el carril L. 'wide' = a efectos de chocar con otros coches
+  function occ(c, L, wide) {
+    if (c.to < 0) return L === c.lane ? [-1e9, 1e9] : null;
+    if (L === c.lane) return [-1e9, c.tc + (wide ? 1 : 0.6) * c.cd];
+    if (L === c.to) return [c.tc + (wide ? 0 : 0.4) * c.cd, 1e9];
+    return null;
+  }
+  // instante en que el coche va x metros por delante de ti (x < 0: por detrás). pos − P siempre decrece.
+  function whenAhead(c, x) {
+    let lo = c.tm - 40, hi = c.tm + 40;
+    for (let i = 0; i < 36; i++) { const m = (lo + hi) / 2; if (pos(c, m) - Pat(m) > x) lo = m; else hi = m; }
+    return (lo + hi) / 2;
+  }
+  // ¿se pisan dos coches mientras están en pantalla?
+  function clash(a, b) {
+    const lo0 = Math.max(a.te, b.te) - 0.4, hi0 = Math.min(a.tg, b.tg);
+    if (lo0 >= hi0) return false;
+    const need = (a.lenM + b.lenM) / 2 + GAPMIN;
+    for (const L of lanesOf(a)) {
+      const oa = occ(a, L, true), ob = occ(b, L, true);
+      if (!ob) continue;
+      const lo = Math.max(lo0, oa[0], ob[0]), hi = Math.min(hi0, oa[1], ob[1]);
+      if (lo > hi) continue;
+      const d0 = pos(a, lo) - pos(b, lo), d1 = pos(a, hi) - pos(b, hi);
+      if (d0 * d1 <= 0 || Math.min(Math.abs(d0), Math.abs(d1)) < need) return true;
+    }
+    return false;
+  }
+
+  // --- zonas (como los biomas de Crossy Road) ---
+  const ZONES = {
+    fluido:  { name: 'TRÁFICO FLUIDO', sub: 'Disfruta mientras dure', dens: 1, tight: 1, lc: 1, kami: 0, broken: 0.6, works: 0, slow: [0.2, 0.55] },
+    punta:   { name: 'HORA PUNTA', sub: 'Todo el mundo sale a la vez', dens: 1.45, tight: 2.2, lc: 0.8, kami: 0, broken: 0.4, works: 0, slow: [0.08, 0.35] },
+    domingo: { name: 'DOMINGUEROS', sub: 'El intermitente es opcional', dens: 1.1, tight: 1, lc: 4, kami: 0, broken: 0.5, works: 0, slow: [0.15, 0.5] },
+    kami:    { name: '¡KAMIKAZES!', sub: 'Alguien va en dirección contraria', dens: 0.95, tight: 1, lc: 1, kami: 1, broken: 0.3, works: 0, slow: [0.2, 0.55] },
+    obras:   { name: 'OBRAS', sub: 'Disculpen las molestias (o no)', dens: 1.05, tight: 1.3, lc: 1.6, kami: 0, broken: 2, works: 1, slow: [0.12, 0.45] },
+    pique:   { name: 'PIQUE DE TUNEADOS', sub: 'Cada carril va a su bola', dens: 1.1, tight: 1, lc: 1.5, kami: 0.3, broken: 0.5, works: 0, slow: [0.03, 0.62], wild: true },
+  };
+  const ZONE_UNLOCK = { fluido: 0, punta: 250, domingo: 250, obras: 550, kami: 850, pique: 1300 };
+  let zones = [], zoneIdx = 0, zoneBanner = 0;
+  function planZones() {
+    zones = [{ start: 0, id: 'fluido', mix: null }];
+    let d = 380 + Math.random() * 120;
+    while (d < 60000) {
+      const prev = zones[zones.length - 1].id;
+      const opts = Object.keys(ZONES).filter(z => ZONE_UNLOCK[z] <= d && z !== prev && (z !== 'fluido' || d < 2500));
+      const id = opts[Math.random() * opts.length | 0];
+      // más adelante las zonas se mezclan: una zona "principal" con los peligros de otra a medio gas
+      const mixOpts = Object.keys(ZONES).filter(z => z !== id && z !== 'fluido' && ZONE_UNLOCK[z] <= d);
+      const mix = d > 2200 && Math.random() < clamp((d - 2200) / 3000, 0.25, 0.85) && mixOpts.length ? mixOpts[Math.random() * mixOpts.length | 0] : null;
+      zones.push({ start: d, id, mix });
+      d += 420 + Math.random() * 260;
+    }
+  }
+  function zoneAt(m) { let z = zones[0]; for (const q of zones) { if (q.start <= m) z = q; else break; } return z; }
+  function zoneParams(m) {
+    const z = zoneAt(m), a = ZONES[z.id];
+    if (!z.mix) return a;
+    const b = ZONES[z.mix], o = {};
+    for (const k of ['dens', 'tight', 'lc', 'kami', 'broken', 'works']) o[k] = Math.max(a[k], 0.5 * b[k] + 0.5 * (k === 'dens' || k === 'tight' || k === 'lc' ? 1 : 0) * a[k]);
+    o.slow = a.slow; o.wild = a.wild || b.wild;
+    return o;
+  }
+
+  // --- generador ---
+  let gt = 0, genT = 0, lanesSt = [], blk = [], prevReach = null, prevK0 = 0, prevC = 0, removedCars = 0, keptCars = 0;
+  const free = (l, k) => !blk[l][k];
+  function markCar(c, d) {
+    for (const L of lanesOf(c)) {
+      const o = occ(c, L, false); if (!o) continue;
+      const a = Math.max(c.fa, o[0]), b = Math.min(c.fb, o[1]);
+      if (a > b) continue;
+      const row = blk[L];
+      for (let k = Math.max(0, Math.floor(a / DT)), k1 = Math.ceil(b / DT); k <= k1; k++) row[k] = (row[k] || 0) + d;
+    }
+  }
+  const APPEAR = () => (PY + 130) / PPM, GONE = () => (H + 230 - PY) / PPM;
+  function makeCar(l, tm, kind, s, type, lenM) {
+    const dims = typeDims[type] || [60, lenM * PPM];
+    const c = { lane: l, to: -1, tc: 0, cd: CD, tm, s, y0: Pat(tm), kind, type, w: dims[0], len: dims[1], lenM: dims[1] / PPM,
+      color: CAR_COLORS[Math.random() * CAR_COLORS.length | 0], seed: Math.random() * 10 };
+    c.te = whenAhead(c, APPEAR() + c.lenM / 2); c.tg = whenAhead(c, -GONE() - c.lenM / 2);
+    const thr = c.lenM / 2 + PHALF + MARGIN;
+    c.fa = whenAhead(c, thr); c.fb = whenAhead(c, -thr);
+    return c;
+  }
+  function newLaneSpeed(st, T, zp) {
+    const [a, b] = zp.slow;
+    st.f = a + Math.random() * (b - a);
+    st.s = st.f * Vat(T);
+    st.until = T + (zp.wild ? 2 : 3.5) + Math.random() * (zp.wild ? 3 : 6);
+  }
+  function spawnChunk(T0, T1) {
+    const made = [];
     for (let l = 0; l < NL; l++) {
-      const opens = corridor.filter(c => c[0] === l).map(c => [c[1] - margin, c[2] + margin]).sort((a, b) => a[0] - b[0]);
-      let pos = laneEnd[l] > -1e8 ? laneEnd[l] + 6 + Math.random() * 40 : u0;
-      for (let guard = 0; guard < 80 && pos < u1; guard++) {
-        const inside = opens.find(o => o[0] <= pos && pos < o[1]);
-        if (inside) { pos = inside[1]; continue; }
-        const next = opens.find(o => o[0] > pos), room = (next ? next[0] : Infinity) - pos;
-        const fit = Object.keys(TYPE_W).filter(t => typeDims[t][1] <= room);
-        if (!fit.length) { pos = next[0]; continue; }             // hueco más corto que un coche: queda un recoveco
-        let q = Math.random() * fit.reduce((a, t) => a + TYPE_W[t], 0), type = fit[0];
-        for (const t of fit) { q -= TYPE_W[t]; if (q <= 0) { type = t; break; } }
-        const dims = typeDims[type], cu = pos + dims[1] / 2;
-        kept.push({ lane: l, type, w: dims[0], len: dims[1], u: cu, color: CAR_COLORS[Math.random() * CAR_COLORS.length | 0] });
-        pos = cu + dims[1] / 2 + 6 + Math.random() * Math.min(44, Math.max(0, room - dims[1] - 6));
+      const st = lanesSt[l];
+      for (let guard = 0; guard < 60 && st.next < T1; guard++) {
+        const tm = st.next, m = Pat(tm), d = difAt(m), zp = zoneParams(m), vt = Vat(tm);
+        if (tm >= st.until) newLaneSpeed(st, tm, zp);
+        let kind = st.intent;
+        if (!kind) {
+          const r = Math.random();
+          const pK = m > 600 ? (0.015 + 0.035 * d) * (zp.kami ? 1 + 9 * zp.kami : 1) : 0;
+          const pB = (0.008 + 0.02 * d) * zp.broken;
+          const pW = zp.works ? 0.05 + 0.05 * d : 0;
+          kind = r < pK ? 'kami' : r < pK + pB ? 'broken' : r < pK + pB + pW ? 'works' : 'car';
+          if (kind !== 'car') { st.intent = kind; st.tries = 0; }
+        }
+        let c;
+        if (kind === 'kami') c = makeCar(l, tm, kind, -(0.22 + Math.random() * 0.18) * vt, pickType(['mini', 'car', 'van']));
+        else if (kind === 'broken') c = makeCar(l, tm, kind, 0, pickType(['car', 'van', 'truck']));
+        else if (kind === 'works') c = makeCar(l, tm, kind, 0, 'works', 16 + Math.random() * (14 + 26 * d));
+        else {
+          c = makeCar(l, tm, kind, st.s, pickType());
+          const pLC = (0.06 + 0.2 * d) * zp.lc * clamp((m - 120) / 300, 0, 1);
+          if (Math.random() < pLC && c.tm - 0.45 > c.te + 1.1) {
+            const dirs = [l - 1, l + 1].filter(n => n >= 0 && n < NL);
+            c.to = dirs[Math.random() * dirs.length | 0];
+            c.tc = c.te + 1.1 + Math.random() * (c.tm - 0.45 - c.te - 1.1);
+          }
+        }
+        const touches = new Set(lanesOf(c));
+        const bad = cars.some(o => !o.dead && o.tg > c.te - 1 && lanesOf(o).some(L => touches.has(L)) && clash(c, o));
+        if (bad) {
+          if (c.to >= 0) { c.to = -1; if (!cars.some(o => !o.dead && o.tg > c.te - 1 && lanesOf(o).includes(l) && clash(c, o))) { accept(c); continue; } }
+          st.next += 0.12;
+          if (st.intent && ++st.tries > 30) st.intent = null;
+          continue;
+        }
+        accept(c);
+        function accept(c) {
+          cars.push(c); markCar(c, 1); made.push(c);
+          st.intent = null;
+          // hueco hasta el siguiente coche del carril, en segundos de "tu" tiempo
+          const tight = (0.1 + 0.25 * d) * zp.tight;
+          const gap = Math.random() < tight ? Math.random() * 0.1
+            : (0.14 + 0.2 * (1 - d)) + -Math.log(1 - Math.random() * 0.999) * (1.15 - 0.8 * d) / zp.dens;
+          const front = (6 + PHALF + MARGIN) / Math.max(5, vt - st.s);
+          const intro = 1 + 1.3 * clamp(1 - m / 450, 0, 1);   // los primeros metros, más suaves
+          st.next = Math.max(c.fb, c.tm) + Math.min(gap * intro, 5) + front + (kind === 'kami' || kind === 'works' ? 0.4 : 0);
+        }
       }
     }
-    // 3) comprobación: el camino debe existir de verdad (si no, se quitan coches al azar hasta que exista)
-    const chk = list => pathCheck(list, u0 - 500, entry, prevLc || Lc, Lc, u0 + 220, u1 + 220, u1 - 500);
-    let out = chk(kept);
-    for (let guard = 0; !out && kept.length && guard < 200; guard++) { kept.splice(Math.random() * kept.length | 0, 1); out = chk(kept); }
-    if (!out) out = { next: null };
-    for (const c of kept) { pending.push(c); laneEnd[c.lane] = Math.max(laneEnd[c.lane], c.u + c.len / 2); }
-    entry = out.next; prevLc = Lc; prevU0 = u0; genEnd = u1;
+    return made;
   }
-  function spawnTraffic(dt) {
-    relU += (v - TRAFFIC_SPEED) * PPM * dt;
-    while (genEnd < relU + PY + 1200) genSegment();
-    let k = 0;
-    for (const c of pending) {
-      if (c.u - relU < PY + 200) cars.push(Object.assign({ m: dist + (c.u - relU) / PPM, speed: TRAFFIC_SPEED }, c));
-      else pending[k++] = c;
+  // Búsqueda carril × tiempo. Estados: (paso i, carril l). Puedes quedarte en tu carril o cambiar a uno
+  // vecino, lo que exige los dos carriles libres durante 'c' pasos (el margen para acertar el cambio).
+  const canChange = (l, l2, k, e) => { for (let q = k; q <= e; q++) if (!free(l, q) || !free(l2, q)) return false; return true; };
+  // hacia delante desde unas semillas: qué estados se alcanzan
+  function forward(k0, k1, c, seeds) {
+    const N = k1 - k0, R = new Uint8Array((N + 1) * NL);
+    for (const [i, l] of seeds) if (i <= N && free(l, k0 + i)) R[i * NL + l] = 1;
+    let last = -1;
+    for (let i = 0; i < N; i++) for (let l = 0; l < NL; l++) {
+      if (!R[i * NL + l]) continue;
+      last = i;
+      const k = k0 + i;
+      if (free(l, k + 1)) R[(i + 1) * NL + l] = 1;
+      if (i + c > N) continue;
+      for (const l2 of [l - 1, l + 1]) if (l2 >= 0 && l2 < NL && !R[(i + c) * NL + l2] && canChange(l, l2, k, k + c)) R[(i + c) * NL + l2] = 1;
     }
-    pending.length = k;
-    if (pending.length > 400) pending.splice(0, pending.length - 400);
+    let alive = false;
+    for (let l = 0; l < NL; l++) if (R[N * NL + l]) alive = true;
+    return { R, alive, dead: k0 + last + 1 };
   }
-  const carY = c => PY - (c.m - dist) * PPM;
+  // hacia atrás: desde qué estados se puede llegar vivo al final de la ventana
+  function backward(k0, k1, c) {
+    const N = k1 - k0, A = new Uint8Array((N + 1) * NL);
+    for (let l = 0; l < NL; l++) A[N * NL + l] = free(l, k1) ? 1 : 0;
+    for (let i = N - 1; i >= 0; i--) for (let l = 0; l < NL; l++) {
+      const k = k0 + i;
+      if (!free(l, k)) continue;
+      if (A[(i + 1) * NL + l]) { A[i * NL + l] = 1; continue; }
+      if (i + c > N) continue;
+      for (const l2 of [l - 1, l + 1]) if (l2 >= 0 && l2 < NL && A[(i + c) * NL + l2] && canChange(l, l2, k, k + c)) { A[i * NL + l] = 1; break; }
+    }
+    return A;
+  }
+  /* Cada tramo nuevo se valida así: todas las posiciones en las que podías estar al empezar la franja
+     (y que tenían futuro con el tráfico que ya existía) deben seguir teniendo alguna salida. Así los
+     callejones sin salida son cortos (se ven venir en pantalla) y no hay trampas escondidas más allá. */
+  function genChunk() {
+    const T0 = genT, T1 = T0 + CH, d = difAt(Pat(T0));
+    const c = Math.ceil((0.24 - 0.08 * d) / DT);   // margen para acertar un cambio: 0,24 s → 0,16 s
+    const k0 = prevReach ? Math.max(prevK0, Math.round((T0 - BAND) / DT)) : 0, k1 = Math.round((T1 + EXT) / DT);
+    let seeds = [];
+    if (prevReach) {
+      const off = k0 - prevK0, rows = Math.max(c, prevC) + 1;
+      for (let i = 0; i < rows; i++) for (let l = 0; l < NL; l++) { const j = (off + i) * NL + l; if (j < prevReach.length && prevReach[j]) seeds.push([i, l]); }
+    } else for (let l = 0; l < NL; l++) seeds.push([0, l]);   // al arrancar, cualquier carril vale
+    const A0 = backward(k0, k1, c);
+    const need = seeds.filter(([i, l]) => A0[i * NL + l]);   // las que tenían futuro antes del tramo nuevo
+    const made = spawnChunk(T0, T1);
+    for (let guard = 0; guard < 400 && made.length; guard++) {
+      const A = backward(k0, k1, c);
+      const bad = need.find(([i, l]) => !A[i * NL + l]);
+      if (!bad) break;
+      // quita uno de los coches nuevos que tapan el sitio donde se acaba ese camino
+      const kd = forward(k0, k1, c, [bad]).dead;
+      const near = made.filter(o => o.fb / DT >= kd - c - 3 && o.fa / DT <= kd + 3);
+      const pool = near.length ? near : made;
+      const victim = pool[Math.random() * pool.length | 0];
+      markCar(victim, -1); victim.dead = true; made.splice(made.indexOf(victim), 1);
+      removedCars++;
+    }
+    keptCars += made.length;
+    const res = forward(k0, k1, c, seeds);
+    prevReach = res.R; prevK0 = k0; prevC = c; genT = T1;
+    cars = cars.filter(o => !o.dead);
+  }
+  function resetTraffic() {
+    kinV = [V0]; kinP = [0]; gt = 0; genT = 0; prevReach = null; prevK0 = 0; prevC = 0; removedCars = 0; keptCars = 0;
+    blk = LANES.map(() => []);
+    planZones(); zoneIdx = 0; zoneBanner = 0;
+    const zp = zoneParams(0);
+    lanesSt = LANES.map(() => { const st = { next: 1.6 + Math.random() * 2.2, intent: null, tries: 0 }; newLaneSpeed(st, 0, zp); return st; });
+  }
+  function spawnTraffic() {
+    while (genT < gt + LEAD) genChunk();
+    if (zoneIdx + 1 < zones.length && dist >= zones[zoneIdx + 1].start) { zoneIdx++; zoneBanner = 2.8; }
+  }
+  const carY = c => PY - (pos(c, gt) - dist) * PPM;
+  reset();
 
   function addBurst(x, y, n) {
     for (let i = 0; i < n; i++) {
@@ -750,8 +866,8 @@
 
   function doCrash(c) {
     state = 'crash'; crashT = 0; shake = 22;
-    crash = { x: (player.x + laneX(c.lane)) / 2, y: (PY + carY(c)) / 2 };
-    crash.dir = laneX(c.lane) > player.x ? -1 : 1;
+    crash = { x: (player.x + carX(c)) / 2, y: (PY + carY(c)) / 2 };
+    crash.dir = carX(c) > player.x ? -1 : 1;
     addBurst(crash.x, crash.y, 34);
     const d = Math.floor(dist);
     newRecord = d > best && d > 0;
@@ -785,9 +901,9 @@
     if (state === 'pause' || state === 'over') return;
     t += dt;
     if (state === 'play') {
-      v += accel(v) * dt;
-      dist += v * dt;
-      spawnTraffic(dt);
+      gt += dt; v = Vat(gt); dist = Pat(gt);
+      spawnTraffic();
+      if (zoneBanner > 0) zoneBanner -= dt;
       const tx = laneX(player.lane);
       player.rot = clamp((tx - player.x) * 0.006, -0.25, 0.25);
       player.x += (tx - player.x) * Math.min(1, dt * 19);   // cambio de carril más rápido
@@ -798,7 +914,7 @@
       if (abGrace > 0) abGrace -= dt;
       for (const c of cars) {
         if (c.dead) continue;
-        const cx = laneX(c.lane), sy = carY(c);
+        const cx = carX(c), sy = carY(c);
         if (Math.abs(player.x - cx) < 26 * PSCALE + c.w / 2 - 4 && Math.abs(PY - sy) < 50 * PSCALE + c.len / 2 - 6) {
           if (abT > 0 || abGrace > 0) { c.dead = true; addBurst(cx, sy, 26); shake = Math.max(shake, 12); booms.push({ x: cx, y: sy, t: 0 }); continue; }
           doCrash(c); break;
@@ -806,14 +922,14 @@
       }
     } else if (state === 'crash') {
       crashT += dt;
+      gt += dt;
       v *= Math.max(0, 1 - dt * 2.4);
       dist += v * dt;
       player.rot += crash.dir * dt * 7 * Math.max(0.2, 1 - crashT);
       player.x += crash.dir * dt * 70 * Math.max(0, 1 - crashT);
       if (crashT > 1.15) showOver();
     }
-    for (const c of cars) c.m += c.speed * dt;
-    cars = cars.filter(c => !c.dead && carY(c) < H + 220);
+    if (state === 'play' || state === 'crash') cars = cars.filter(c => !c.dead && (c.tg > gt - 0.5 || carY(c) < H + 220));
     for (const b of booms) b.t += dt;
     booms = booms.filter(b => b.t < 0.6);
     shake = Math.max(0, shake - dt * 40);
@@ -929,11 +1045,41 @@
   }
 
   /* ---------- dibujo: coches ---------- */
+  function drawWorks(c, x, y) {
+    const L = c.len, hl = L / 2, hw = LANE / 2 - 8;
+    if (y + hl < -40 || y - hl > H + 40) return;
+    ctx.save(); ctx.translate(x, y);
+    ctx.fillStyle = 'rgba(255,140,20,.16)'; ctx.fillRect(-hw, -hl, hw * 2, L);
+    // vallas con franjas
+    for (const yy of [-hl, hl - 16]) {
+      fillRR(-hw, yy, hw * 2, 16, 4, '#ffffff', '#2b2b2b', 2.5);
+      ctx.save(); rr(-hw, yy, hw * 2, 16, 4); ctx.clip(); ctx.fillStyle = '#e63b1f';
+      for (let i = -hw - 20; i < hw + 20; i += 18) { ctx.beginPath(); ctx.moveTo(i, yy + 16); ctx.lineTo(i + 9, yy + 16); ctx.lineTo(i + 19, yy); ctx.lineTo(i + 10, yy); ctx.fill(); }
+      ctx.restore();
+      const on = Math.sin(t * 9 + c.seed) > 0;
+      circ(-hw + 6, yy - 3, 5, on ? '#ffd23f' : '#8a6a10', '#2b2b2b', 1.5); circ(hw - 6, yy - 3, 5, on ? '#8a6a10' : '#ffd23f', '#2b2b2b', 1.5);
+    }
+    // conos
+    for (let yy = -hl + 34; yy < hl - 24; yy += 34) for (const sx of [-1, 1]) {
+      const cx = sx * (hw - 10);
+      ctx.beginPath(); ctx.moveTo(cx - 9, yy + 9); ctx.lineTo(cx + 9, yy + 9); ctx.lineTo(cx + 3, yy - 11); ctx.lineTo(cx - 3, yy - 11); ctx.closePath();
+      ctx.fillStyle = '#ff7b1c'; ctx.fill(); ctx.strokeStyle = '#2b2b2b'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.fillRect(cx - 5, yy - 2, 10, 4);
+    }
+    if (L > 90) {
+      fillRR(-26, -18, 52, 36, 6, '#ffd23f', '#2b2b2b', 2.5);
+      ctx.font = `20px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#2b2b2b'; ctx.fillText('🚧', 0, 1);
+    }
+    ctx.restore();
+  }
   function drawTraffic(c) {
-    const x = laneX(c.lane), y = carY(c);
+    const x = carX(c), y = carY(c);
+    if (c.kind === 'works') { drawWorks(c, x, y); return; }
     if (y < -150 || y > H + 150) return;
     const w = c.w, L = c.len, hl = L / 2, hw = w / 2;
     ctx.save(); ctx.translate(x, y);
+    if (c.to >= 0) ctx.rotate((c.to - c.lane) * 0.22 * Math.sin(Math.PI * clamp((gt - c.tc) / c.cd, 0, 1)));
+    if (c.kind === 'kami') ctx.rotate(Math.PI);
     ell(4, 6, hw + 4, hl + 3, 'rgba(0,0,0,.28)');
     ctx.fillStyle = '#141414';
     for (const wy of [-hl + (L < 90 ? 18 : 22), hl - (L < 90 ? 18 : 22)]) { fillRR(-hw - 3, wy - 11, 6, 22, 3, '#141414'); fillRR(hw - 3, wy - 11, 6, 22, 3, '#141414'); }
@@ -953,7 +1099,56 @@
       ctx.fillStyle = '#ffe27a'; ctx.fillRect(-hw + 5, -hl + 3, 10, 4); ctx.fillRect(hw - 15, -hl + 3, 10, 4);
       ctx.fillStyle = '#ff3d2e'; ctx.fillRect(-hw + 5, hl - 7, 10, 4); ctx.fillRect(hw - 15, hl - 7, 10, 4);
     }
+    const blink = Math.sin(t * 16 + c.seed) > 0;
+    // intermitente: avisa del volantazo
+    if (c.to >= 0 && gt > c.tc - 0.95 && gt < c.tc + c.cd && blink) {
+      const sx = c.to > c.lane ? 1 : -1;
+      for (const yy of [-hl + 5, hl - 5]) { circ(sx * (hw - 2), yy, 7, 'rgba(255,170,0,.45)'); circ(sx * (hw - 2), yy, 4.5, '#ffb000', '#2b2b2b', 1); }
+    }
+    // averiado: warnings y humo
+    if (c.kind === 'broken') {
+      if (blink) for (const sx of [-1, 1]) for (const yy of [-hl + 5, hl - 5]) { circ(sx * (hw - 2), yy, 7, 'rgba(255,170,0,.45)'); circ(sx * (hw - 2), yy, 4.5, '#ffb000', '#2b2b2b', 1); }
+      for (let i = 0; i < 3; i++) { const k = (t * 0.9 + i / 3 + c.seed) % 1; ctx.globalAlpha = 0.5 * (1 - k); circ(Math.sin(i * 2 + t) * 6, -hl + 10 - k * 40, 6 + k * 12, '#cfcfcf'); }
+      ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.moveTo(0, hl + 22); ctx.lineTo(-11, hl + 40); ctx.lineTo(11, hl + 40); ctx.closePath();
+      ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#e63b1f'; ctx.lineWidth = 4; ctx.stroke();
+    }
+    // kamikaze: largas a tope
+    if (c.kind === 'kami') {
+      ctx.globalAlpha = blink ? 0.55 : 0.3; ctx.fillStyle = '#fff6b0';
+      ctx.beginPath(); ctx.moveTo(-hw + 8, -hl); ctx.lineTo(-hw - 14, -hl - 90); ctx.lineTo(hw + 14, -hl - 90); ctx.lineTo(hw - 8, -hl); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
     ctx.restore();
+  }
+  // aviso arriba del carril por el que va a entrar un kamikaze (como el semáforo del tren en Crossy Road)
+  function drawWarnings() {
+    for (const c of cars) {
+      if (c.kind !== 'kami' || c.dead || gt < c.te - 1.6 || gt > c.te + 0.5) continue;
+      if (Math.sin(t * 20) < -0.2) continue;
+      const x = laneX(c.lane);
+      const g = ctx.createLinearGradient(0, 0, 0, 320); g.addColorStop(0, 'rgba(255,40,30,.5)'); g.addColorStop(1, 'rgba(255,40,30,0)');
+      ctx.fillStyle = g; ctx.fillRect(x - LANE / 2 + 3, 0, LANE - 6, 320);
+      const ty = 150;
+      ctx.beginPath(); ctx.moveTo(x, ty); ctx.lineTo(x - 28, ty + 48); ctx.lineTo(x + 28, ty + 48); ctx.closePath();
+      ctx.fillStyle = '#ffd23f'; ctx.fill(); ctx.strokeStyle = '#2a0e04'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.stroke();
+      ctx.font = `28px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#2a0e04'; ctx.fillText('!', x, ty + 31);
+      ctx.font = `12px ${FONT}`; ctx.lineWidth = 4; ctx.strokeStyle = '#2a0e04'; ctx.strokeText('¡CONTRAMANO!', x, ty + 64); ctx.fillStyle = '#fff'; ctx.fillText('¡CONTRAMANO!', x, ty + 64);
+    }
+  }
+  function drawZoneBanner() {
+    if (zoneBanner <= 0 || state !== 'play') return;
+    const z = zones[zoneIdx], a = ZONES[z.id], k = 2.8 - zoneBanner;
+    ctx.globalAlpha = clamp(Math.min(k * 4, zoneBanner * 2), 0, 1);
+    const y = H * 0.3, sc = 1 + Math.max(0, 0.25 - k) * 1.5;
+    ctx.save(); ctx.translate(W / 2, y); ctx.scale(sc, sc);
+    const title = a.name + (z.mix ? ' + ' + ZONES[z.mix].name : '');
+    ctx.font = `${z.mix ? 26 : 34}px ${FONT}`; const tw = ctx.measureText(title).width;
+    fillRR(-tw / 2 - 26, -38, tw + 52, 84, 18, 'rgba(32,12,4,.8)', '#ffd36b', 3);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffd36b'; ctx.fillText(title, 0, -8);
+    ctx.font = `15px ${FONT}`; ctx.fillStyle = '#fff'; ctx.fillText(z.mix ? 'Esto se complica…' : a.sub, 0, 26);
+    ctx.restore(); ctx.globalAlpha = 1;
   }
 
   function drawHead(p, spd) {
@@ -1057,7 +1252,9 @@
     drawDecor(mMin, mMax);
     drawRoad();
     drawSigns(mMin, mMax);
-    for (const c of cars) drawTraffic(c);
+    for (const c of cars) if (c.kind === 'works') drawTraffic(c);
+    for (const c of cars) if (c.kind !== 'works') drawTraffic(c);
+    drawWarnings();
     drawParts();
     drawPlayer();
     for (const b of booms) {
@@ -1068,7 +1265,7 @@
     }
     drawBoom();
     ctx.restore();
-    if (state !== 'menu' && state !== 'select' && state !== 'players') drawHUD();
+    if (state !== 'menu' && state !== 'select' && state !== 'players') { drawZoneBanner(); drawHUD(); }
   }
 
   const abBtn = $('abBtn');
