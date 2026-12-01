@@ -1,0 +1,1103 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Frito</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Titan+One&family=Nunito:wght@700;900&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:#1b0d06;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+  body{display:grid;place-items:center;font-family:'Nunito',system-ui,sans-serif}
+  #wrap{position:relative;height:100vh;height:100dvh;width:min(100vw,75vh);width:min(100vw,75dvh);container-type:inline-size;background:#58b34a;overflow:hidden;box-shadow:0 0 60px #000a}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+    background:radial-gradient(ellipse at 50% 40%,rgba(60,22,8,.35),rgba(30,10,3,.78));color:#fff4d6;padding:4cqw}
+  .hidden{display:none!important}
+  .abbtn{position:absolute;right:2.4cqw;bottom:calc(3cqw + env(safe-area-inset-bottom, 0px));width:19cqw;height:19cqw;border-radius:50%;padding:0;cursor:pointer;z-index:2;
+    border:.7cqw solid #2a0e04;touch-action:none;-webkit-user-select:none;user-select:none;
+    background:conic-gradient(var(--ring,#ffd23f) calc(var(--p,1) * 1turn), rgba(40,16,6,.55) 0);box-shadow:0 1cqw 0 #2a0e04,0 1.6cqw 3cqw #0008}
+  .abin{position:absolute;inset:1.4cqw;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:radial-gradient(circle at 40% 30%,#fff4d6,#e9c17e);color:#3a1407;border:.4cqw solid #2a0e04}
+  .abico{font-size:5.6cqw;line-height:1}
+  .abname{font-family:'Titan One',sans-serif;font-size:2.15cqw;line-height:1.05;margin-top:.4cqw;text-align:center}
+  .ablab{font-weight:900;font-size:2.2cqw;line-height:1.1;margin-top:.3cqw;color:#8a3b0c}
+  .abbtn.rdy{animation:abpulse 1s ease-in-out infinite}
+  .abbtn.rdy .abin{background:radial-gradient(circle at 40% 30%,#fff9c9,#ffc93a)}
+  .abbtn.act{--ring:#fff3a0}
+  .abbtn.act .abin{background:radial-gradient(circle at 40% 30%,#fffbe0,#ffd23f);box-shadow:0 0 3cqw #ffd23f}
+  .abbtn.cd{--ring:#c9b48f}
+  .abbtn.cd .abin{filter:grayscale(.85) brightness(.85)}
+  @keyframes abpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+
+  /* ---------- TÍTULO ---------- */
+  .titlebox{position:relative;margin-bottom:3cqw}
+  .title{margin:0;font-family:'Titan One','Arial Black',Impact,sans-serif;font-weight:400;font-size:24cqw;line-height:1;letter-spacing:.01em;white-space:nowrap;display:flex;align-items:center;justify-content:center}
+  .l{position:relative;display:inline-block;color:#2a0e04;-webkit-text-stroke:.1em #2a0e04;text-shadow:0 .07em 0 #e8a317;animation:wob 2.4s ease-in-out infinite}
+  .l::after{content:attr(data-l);position:absolute;left:0;top:0;color:transparent;-webkit-text-stroke:0;text-shadow:none;
+    background:linear-gradient(#f0583a 0%,#c2301f 42%,#7a3314 100%);-webkit-background-clip:text;background-clip:text}
+  .l:nth-child(1){transform:rotate(-6deg);animation-delay:-.2s}
+  .l:nth-child(2){transform:rotate(3deg);animation-delay:-.6s}
+  .l:nth-child(3){transform:rotate(-3deg);animation-delay:-1s}
+  .l:nth-child(4){transform:rotate(5deg);animation-delay:-1.4s}
+  @keyframes wob{0%,100%{translate:0 0}50%{translate:0 -.035em}}
+  .egg{display:inline-block;position:relative;width:.86em;height:.74em;margin-left:.03em;border:.06em solid #2a0e04;
+    border-radius:52% 48% 56% 44% / 58% 50% 50% 42%;background:#fffdf4;
+    box-shadow:inset 0 0 0 .05em #e2a444,0 .07em 0 #e8a317;transform:rotate(7deg);animation:wob 2.4s ease-in-out -1.8s infinite}
+  .egg::after{content:"";position:absolute;left:50%;top:52%;width:.38em;height:.38em;transform:translate(-50%,-50%);border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,#ffec8a,#f6a800 70%);border:.03em solid #a85f00}
+  .bub{position:absolute;bottom:10%;border-radius:50%;border:.5cqw solid rgba(255,214,120,.85);background:rgba(255,235,170,.25);opacity:0;animation:rise 2.6s ease-in infinite}
+  @keyframes rise{0%{transform:translateY(0) scale(.5);opacity:0}15%{opacity:1}100%{transform:translateY(-16cqw) scale(1.1);opacity:0}}
+  .sub{font-family:'Titan One',sans-serif;font-size:4.6cqw;letter-spacing:.04em;color:#ffd36b;text-shadow:0 .5cqw 0 #3a1407;margin:0 0 1.5cqw}
+  .tag{font-weight:900;font-size:3.5cqw;max-width:86cqw;margin:0 0 7cqw;line-height:1.35;color:#ffe9b8;text-shadow:0 .3cqw 0 #2a0e04}
+  .btn{font-family:'Titan One',sans-serif;font-size:6.4cqw;letter-spacing:.03em;color:#3a1407;cursor:pointer;
+    background:linear-gradient(#ffe27a,#f5a000);border:.8cqw solid #3a1407;border-radius:5cqw;padding:2.2cqw 8cqw;
+    box-shadow:0 1.4cqw 0 #8a3b0c,0 2.4cqw 3cqw #0008;transition:transform .08s}
+  .btn:hover{transform:translateY(-.3cqw) scale(1.03)}
+  .btn:active{transform:translateY(1cqw);box-shadow:0 .4cqw 0 #8a3b0c}
+  .btn.alt{font-size:4.2cqw;background:linear-gradient(#f3dcc0,#d6a97c);padding:1.4cqw 5cqw;margin-top:3.4cqw}
+  .keys{margin-top:6cqw;font-weight:900;font-size:3.3cqw;color:#ffe9b8aa;line-height:1.5}
+  .best{margin-top:3cqw;font-family:'Titan One',sans-serif;font-size:4cqw;color:#ffd36b}
+  /* selección de personaje */
+  .sel-title{font-family:'Titan One',sans-serif;font-size:9.5cqw;margin:0 0 1cqw;line-height:1;color:#e0442a;-webkit-text-stroke:.7cqw #2a0e04;paint-order:stroke fill;text-shadow:0 .9cqw 0 #e8a317}
+  .sel-sub{font-weight:900;font-size:3.4cqw;color:#ffe9b8;margin:1.5cqw 0 4cqw;text-shadow:0 .3cqw 0 #2a0e04}
+  #select{justify-content:safe center;overflow-y:auto}
+  .roster{display:flex;gap:1.8cqw;justify-content:center;margin-bottom:3.6cqw}
+  .pick{font:inherit;cursor:pointer;color:#3a1407;background:linear-gradient(#fff4d6,#f3d29a);border:.6cqw solid #3a1407;border-radius:3cqw;
+    width:16.4cqw;padding:1.4cqw .6cqw 1cqw;box-shadow:0 .9cqw 0 #8a3b0c;transition:transform .12s}
+  .pick .ava{width:11cqw;height:11cqw;margin:0 auto .5cqw}
+  .pick .pn{font-family:'Titan One',sans-serif;font-size:2.9cqw;color:#b8321c;white-space:nowrap}
+  .pick:focus-visible{outline:.6cqw dashed #ffd23f;outline-offset:.5cqw}
+  .pick.on{background:linear-gradient(#ffe27a,#f5a000);transform:translateY(-1.4cqw) rotate(-2deg);box-shadow:0 1.4cqw 0 #8a3b0c,0 0 0 .8cqw #ffd23f}
+  .detail{width:84cqw;min-height:44cqw;color:#3a1407;background:linear-gradient(#fff4d6,#f3d29a);border:.7cqw solid #3a1407;border-radius:4cqw;
+    padding:3cqw 4cqw 3.4cqw;box-shadow:0 1.1cqw 0 #8a3b0c,0 2cqw 3cqw #0007;margin-bottom:5cqw;text-align:left}
+  .dtop{display:flex;align-items:center;gap:3.4cqw;margin-bottom:1.8cqw}
+  .detail .ava{width:17cqw;height:17cqw;margin:0;flex:none}
+  .detail .name{font-family:'Titan One',sans-serif;font-size:7.6cqw;line-height:1;color:#b8321c}
+  .detail .role{font-weight:900;font-size:3.1cqw;letter-spacing:.06em;text-transform:uppercase;color:#8a3b0c;margin-top:.8cqw}
+  .detail .desc{font-weight:700;font-size:3.75cqw;line-height:1.32}
+  .abil{margin-top:1.8cqw;padding:1.4cqw 2cqw;border-radius:2.4cqw;font-weight:900;font-size:3.2cqw;line-height:1.3;background:#ead2a8;color:#8a6a45;border:.4cqw dashed #b8936a}
+  .abil.on{background:#ffe27a;color:#3a1407;border:.4cqw solid #3a1407}
+  .ava{position:relative}
+  .ava i{position:absolute;display:block}
+  .ava .hb{left:14%;top:34%;width:72%;height:72%;border-radius:50%;background:var(--hair);border:.4cqw solid #2b2b2b}
+  .ava .face{left:10%;top:10%;width:80%;height:80%;border-radius:50%;background:var(--skin);border:.5cqw solid #2b2b2b}
+  .ava .cap{left:8%;top:4%;width:84%;height:44%;border-radius:50% 50% 30% 30%/80% 80% 25% 25%;background:var(--hair);border:.5cqw solid #2b2b2b;border-bottom:0}
+  .ava .ey{top:53%;width:9%;height:11%;border-radius:50%;background:#2b2b2b}
+  .ava .mo{left:37%;top:66%;width:26%;height:12%;border:.5cqw solid #2b2b2b;border-top:0;border-radius:0 0 1em 1em}
+  .ava .bow{right:8%;top:24%;width:22%;height:22%;border-radius:50%;background:#ff5fa2;border:.4cqw solid #2b2b2b}
+  /* jugadores / ranking */
+  #players{justify-content:safe center;overflow-y:auto}
+  .addf{display:flex;gap:2cqw;align-items:center;justify-content:center;margin:0}
+  .addf input{font:inherit;font-weight:900;font-size:4.3cqw;width:50cqw;padding:2cqw 3cqw;border:.6cqw solid #3a1407;border-radius:3cqw;
+    background:#fff4d6;color:#3a1407;outline:none;box-shadow:inset 0 .6cqw 0 #e6c48e}
+  .addf input:focus{border-color:#f5a000;box-shadow:inset 0 .6cqw 0 #e6c48e,0 0 0 .7cqw #ffd23f}
+  .btn.small{font-size:4.4cqw;padding:1.8cqw 3.6cqw;border-radius:3.5cqw;box-shadow:0 1cqw 0 #8a3b0c}
+  .err{min-height:1.3em;margin:1.4cqw 0 1.6cqw;font-weight:900;font-size:3.3cqw;color:#ffb199}
+  .plist{width:88cqw;max-height:60cqw;overflow-y:auto;display:flex;flex-direction:column;gap:1.8cqw;padding:1cqw 1cqw 1.6cqw}
+  .prow{display:flex;align-items:center;gap:1.8cqw;min-height:11.5cqw;color:#3a1407;background:linear-gradient(#fff4d6,#f3d29a);
+    border:.6cqw solid #3a1407;border-radius:3cqw;padding:1.2cqw 1.8cqw;box-shadow:0 .7cqw 0 #8a3b0c;flex:none}
+  .prow.me{box-shadow:0 .7cqw 0 #8a3b0c,0 0 0 .7cqw #ffd23f}
+  .rk{flex:none;width:6.6cqw;height:6.6cqw;border-radius:50%;display:grid;place-items:center;font-family:'Titan One',sans-serif;font-size:3.4cqw;
+    background:#ecd8b6;border:.45cqw solid #3a1407}
+  .rk.g1{background:#ffd23f}.rk.g2{background:#dfe3e8}.rk.g3{background:#e2a06a}
+  .pplay{flex:1;min-width:0;display:flex;align-items:center;gap:2cqw;font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+  .pplay:focus-visible{outline:.5cqw dashed #b8321c;outline-offset:.6cqw;border-radius:2cqw}
+  .ava.mini{width:8.6cqw;height:8.6cqw;flex:none}
+  .pinfo{flex:1;min-width:0;display:flex;flex-direction:column}
+  .pname{font-family:'Titan One',sans-serif;font-size:4.6cqw;line-height:1.1;color:#b8321c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pmeta{font-weight:700;font-size:2.7cqw;color:#8a3b0c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pbest{font-family:'Titan One',sans-serif;font-size:4.2cqw;white-space:nowrap}
+  .pbest small{font-size:2.8cqw}
+  .pdel{flex:none;font:inherit;font-weight:900;font-size:3.4cqw;line-height:1;width:7cqw;height:7cqw;border-radius:50%;
+    border:.45cqw solid #3a1407;background:#f3b5a5;color:#7a1a0a;cursor:pointer;display:grid;place-items:center}
+  .pdel:hover{background:#ff8f7a}
+  .prow.conf{background:linear-gradient(#ffe0d4,#f6b29c)}
+  .ctext{flex:1;min-width:0;font-weight:900;font-size:3.4cqw;line-height:1.25;text-align:left}
+  .cbtn{flex:none;font:inherit;font-weight:900;font-size:3.3cqw;padding:1.2cqw 2.6cqw;border-radius:2.4cqw;border:.45cqw solid #3a1407;cursor:pointer}
+  .cyes{background:#d7381f;color:#fff}.cno{background:#fff4d6;color:#3a1407}
+  .empty{font-weight:900;font-size:3.8cqw;color:#ffe9b8;padding:5cqw 2cqw;line-height:1.4}
+  .note{font-weight:700;font-size:2.9cqw;color:#ffe9b8b0;margin:2cqw 0 3cqw;max-width:82cqw;line-height:1.35}
+  .mode{display:inline-block;font-weight:900;font-size:2.9cqw;letter-spacing:.06em;padding:.8cqw 2.6cqw;border-radius:9cqw;margin:.4cqw 0 .6cqw;
+    background:#3a1407;color:#ffd36b;border:.4cqw solid #ffd36b}
+  .mode.on{background:#1f6b3a;color:#e9ffd8;border-color:#8ef0a8}
+  #btnUpload{font-size:3.4cqw;margin-top:1.6cqw}
+  .rank{font-weight:900;font-size:3.7cqw;color:#ffe9b8;margin:-4.4cqw 0 5cqw;min-height:1.2em}
+  /* game over */
+  .over-title{font-family:'Titan One',sans-serif;font-size:19cqw;margin:0;line-height:1;color:#ff5a3c;-webkit-text-stroke:.9cqw #2a0e04;paint-order:stroke fill;text-shadow:0 1.2cqw 0 #e8a317}
+  .over-msg{font-weight:900;font-size:4.3cqw;max-width:80cqw;margin:3cqw 0 4cqw;color:#ffe9b8;line-height:1.35}
+  .over-dist{font-family:'Titan One',sans-serif;font-size:13cqw;color:#fff;text-shadow:0 1cqw 0 #2a0e04;margin:0}
+  .over-dist small{font-size:6cqw}
+  .rec{font-family:'Titan One',sans-serif;font-size:4.4cqw;color:#ffd36b;margin:1.5cqw 0 6cqw;min-height:1.3em}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c" width="600" height="800"></canvas>
+  <button id="abBtn" class="abbtn hidden" tabindex="-1" aria-label="Habilidad">
+    <span class="abin"><span id="abIco" class="abico"></span><span id="abName" class="abname"></span><span id="abLab" class="ablab"></span></span>
+  </button>
+
+  <div id="menu" class="screen">
+    <div class="titlebox">
+      <h1 class="title" aria-label="Frito"><span class="l" data-l="F">F</span><span class="l" data-l="R">R</span><span class="l" data-l="I">I</span><span class="l" data-l="T">T</span><span class="egg"></span></h1>
+    </div>
+    <p class="sub">el juego de los tiesos</p>
+    <p class="tag">Cinco colegas, un descapotable y 0,37&nbsp;€ en la cuenta.<br>Esquiva el tráfico por la Avda. Santiago Atascal antes de quedarte frito.</p>
+    <button id="btnStart" class="btn">¡A FREÍR!</button>
+    <div class="best" id="bestMenu"></div>
+    <div class="keys">← → &nbsp;ó&nbsp; A D para esquivar · ESPACIO: habilidad<br>en móvil: toca el lado izquierdo o derecho</div>
+  </div>
+
+  <div id="players" class="screen hidden">
+    <h2 class="sel-title">¿QUIÉN JUEGA?</h2>
+    <div class="mode" id="modePill"></div>
+    <p class="sel-sub">Apúntate o toca tu nombre. Gana el más frito… digo, el que más lejos llegue.</p>
+    <form id="addForm" class="addf" autocomplete="off">
+      <input id="nameIn" maxlength="14" placeholder="Tu nombre…" aria-label="Tu nombre" enterkeyhint="go">
+      <button class="btn small" type="submit">APUNTAR</button>
+    </form>
+    <p class="err" id="addErr"></p>
+    <div class="plist" id="plist"></div>
+    <button id="btnUpload" class="btn alt hidden"></button>
+    <p class="note" id="storeNote"></p>
+    <button id="btnPBack" class="btn alt">Volver</button>
+  </div>
+
+  <div id="select" class="screen hidden">
+    <h2 class="sel-title">ELIGE A TU FRITO</h2>
+    <p class="sel-sub" id="selSub">Toca a tu frito y dale a ¡AL VOLANTE!</p>
+    <div class="roster" id="roster"></div>
+    <div class="detail">
+      <div class="dtop"><div class="ava" id="dAva"></div><div><div class="name" id="dName"></div><div class="role" id="dRole"></div></div></div>
+      <div class="desc" id="dDesc"></div>
+      <div class="abil" id="dAbil"></div>
+    </div>
+    <button id="btnGo" class="btn">¡AL VOLANTE!</button>
+    <button id="btnBack" class="btn alt">Volver</button>
+  </div>
+
+  <div id="over" class="screen hidden">
+    <h2 class="over-title">¡FRITO!</h2>
+    <p class="over-msg" id="overMsg"></p>
+    <p class="over-dist"><span id="overDist">0</span> <small>metros</small></p>
+    <p class="rec" id="overRec"></p>
+    <p class="rank" id="overRank"></p>
+    <button id="btnRetry" class="btn">OTRA VEZ</button>
+    <button id="btnSwap" class="btn alt">Ranking / cambiar jugador</button>
+    <button id="btnMenu" class="btn alt">Menú</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  /* ===== RANKING ONLINE PARA TODOS =====
+     Pega entre las comillas la URL de tu Realtime Database de Firebase, por ejemplo:
+     'https://frito-1234-default-rtdb.europe-west1.firebasedatabase.app'
+     Si se deja vacío, el juego usa el ranking de Claude (si se abre allí) o el del dispositivo. */
+  const FIREBASE_URL = '';
+
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  const NL = 6, LANES = [0, 1, 2, 3, 4, 5];   // número de carriles
+  const W = 700, LANE = 84, ROAD_L = (W - LANE * NL) / 2, ROAD_R = ROAD_L + LANE * NL, PPM = 8;
+  let H = 800, PY = 640;
+  const S = Math.min(2, window.devicePixelRatio || 1);
+  const wrapEl = document.getElementById('wrap');
+  function fit() {   // el lienzo se estira a todo el alto: ancho fijo 600, alto según la pantalla
+    const r = wrapEl && wrapEl.getBoundingClientRect ? wrapEl.getBoundingClientRect() : null;
+    if (r && r.width > 0 && r.height > 0) H = Math.round(Math.max(760, Math.min(1500, W * r.height / r.width)));
+    PY = H - 160;
+    cv.width = W * S; cv.height = Math.round(H * S);
+  }
+  fit();
+  if (typeof addEventListener === 'function') addEventListener('resize', fit);
+  const laneX = i => ROAD_L + LANE * i + LANE / 2;
+  const GR = ROAD_L - 14;   // ancho útil del arcén para árboles y casas
+  const FONT = '"Titan One","Arial Black",Impact,sans-serif';
+  const TRAFFIC_SPEED = 12.5;
+  const V0 = 38;   // velocidad inicial (≈ 91 km/h en el marcador)
+  // aceleración: fuerte al principio y cada vez más suave, pero nunca para (sin velocidad máxima)
+  const accel = sp => 0.32 + 1.9 * Math.exp(-(sp - V0) / 28);   // todo el tráfico va a la misma velocidad: los huecos no se cierran solos
+  const PSCALE = 0.78;   // tamaño del descapotable (1 = original)
+  const CAR_COLORS = ['#e63946', '#2a9d8f', '#f4a261', '#457b9d', '#8d5fd3', '#f1c40f', '#2ecc71', '#e76f51', '#35545e', '#ff7aa8'];
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const rnd = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+  const CHARS = [
+    { name: 'Adriana', girl: true, hair: '#7a4520', skin: '#fbd3b0', role: 'Frita crujiente',
+      desc: 'Pide agua del grifo en la terraza y lo llama «detox». Lleva tan bien lo de ser tiesa que ya da clases.' },
+    { name: 'Berta', girl: true, hair: '#c0392b', skin: '#f1c27d', role: 'Frita a 180 °C',
+      desc: 'Lleva tres meses «a punto de cobrar». Mientras tanto, el aceite ya hierve y la cuenta echa humo.' },
+    { name: 'Amalia', girl: true, hair: '#c9a456', skin: '#f6caa0', role: 'Reina del Bizum',
+      desc: 'Divide la cuenta hasta el último céntimo, con la propina incluida. Te manda un Bizum de 0,40 € y se queda tan ancha.',
+      ability: { name: 'Bizum blindado', icon: '🛡️', dur: 5, cd: 25,
+        desc: 'Durante 5 s nada la toca: los coches que embiste revientan. Se recarga en 25 s.' } },
+    { name: 'Borja', girl: false, hair: '#3b2412', skin: '#f1c27d', role: 'Frito de bar',
+      desc: 'Dice que «invierte en cripto». En realidad está más frito que una croqueta del bar de abajo, y con menos relleno.' },
+    { name: 'Jorge', girl: false, hair: '#1f1f26', skin: '#d99b6c', role: 'El Frito Mayor',
+      desc: 'Se ha montado un videojuego entero porque no le llegaba para comprarse uno. Visionario, cabecilla y tieso a partes iguales.' },
+  ];
+  const SEATS = [[-12, -6], [12, -6], [-17, 29], [0, 29], [17, 29]];
+  let chosen = 3;
+  try { const s = +localStorage.getItem('frito_char'); if (s >= 0 && s < CHARS.length && localStorage.getItem('frito_char') !== null) chosen = s; } catch (e) {}
+  let PEOPLE = [];
+  function buildPeople() {
+    const rest = CHARS.filter((_, i) => i !== chosen);
+    const order = [CHARS[chosen], ...rest];
+    PEOPLE = order.map((c, i) => ({ x: SEATS[i][0], y: SEATS[i][1], girl: c.girl, hair: c.hair, skin: c.skin }));
+  }
+  buildPeople();
+
+  let state = 'menu', dist = 0, v = 25, t = 0, relU = 0, cars = [], parts = [], pending = [], genEnd = 0, entry = null, prevU0 = 0, prevLc = 0, corridor = [], blockers = [], pathU = 0, pathLane = 1, pathDir = 0, pathPrev = -1, pathMood = null, phraseLeft = 0, phraseDir = 1, heads = [], lastLeft = LANES.map(() => -1e9), laneEnd = LANES.map(() => -1e9);
+  let abT = 0, abCd = 0, abGrace = 0, booms = [];
+  let player, shake = 0, crashT = 0, best = 0, newRecord = false, puffT = 0, crash = null, lastKm = 0;
+
+  const $ = id => document.getElementById(id);
+  const menuEl = $('menu'), overEl = $('over'), selEl = $('select'), plEl = $('players');
+
+  /* ---------- jugadores: ranking compartido (base de datos de la página) o local ---------- */
+  const DB_KEY = 'frito_jugadores_v1';
+  const fmt = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const norm = x => x.trim().replace(/\s+/g, ' ');
+  const keyOf = x => norm(x).toLocaleLowerCase('es').normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const docId = name => 'p_' + (keyOf(name).replace(/[^a-z0-9_-]/g, '_').slice(0, 60) || 'x');
+  const num = (x, max) => clamp(Math.floor(+x || 0), 0, max);
+  const cleanP = (id, d) => ({ id: String(id), name: String((d && d.name) || id).slice(0, 14), best: num(d && d.best, 1e7),
+    char: num(d && d.char, CHARS.length - 1), games: num(d && d.games, 1e7) });
+
+  let loc = { players: [] }, canSave = true, prof = null;
+  try {
+    localStorage.setItem('frito_test', '1'); localStorage.removeItem('frito_test');
+    const raw = localStorage.getItem(DB_KEY);
+    if (raw) { const d = JSON.parse(raw); if (d && Array.isArray(d.players)) loc = d; }
+  } catch (e) { canSave = false; }
+  loc.players = loc.players.filter(p => p && typeof p.name === 'string').map(p => cleanP(p.id, p));
+  function saveLoc() { if (!canSave) return; try { localStorage.setItem(DB_KEY, JSON.stringify(loc)); } catch (e) { canSave = false; } }
+
+  // mode: 'shared' (ranking de todos) | 'local' (este dispositivo). why: none | loading | ok | readonly | offline
+  let mode = 'local', why = 'none', remote = null, shared = [], sharedOk = false, flashMsg = '';
+  let chain = Promise.resolve();
+  const players = () => mode === 'shared' ? shared : loc.players;
+  const ranked = () => players().slice().sort((a, b) => b.best - a.best || a.name.localeCompare(b.name, 'es'));
+
+  function flash(m) { flashMsg = m; if (state === 'players') $('addErr').textContent = m; }
+  function remoteFail(e) {
+    const code = e && e.code;
+    if (code === 'quota_exceeded') { flash('El ranking compartido está lleno: borrad algún jugador.'); return; }
+    if (code === 'unavailable' || code === 'resource_exhausted') { flash('No se pudo guardar en el ranking compartido. Se volverá a intentar en la próxima partida.'); return; }
+    goLocal('readonly');
+  }
+  function pushRemote(p) {
+    if (!remote) return;
+    const ref = remote.doc('ranking/' + p.id), body = { name: p.name, best: p.best, char: p.char, games: p.games, t: Date.now() };
+    chain = chain.then(() => ref.set(body)).catch(remoteFail);
+  }
+  function upsertShared(p) {
+    const i = shared.findIndex(q => q.id === p.id), c = Object.assign({}, p);
+    if (i >= 0) shared[i] = c; else shared.push(c);
+  }
+  function savePlayer(p) { if (mode === 'shared') { upsertShared(p); pushRemote(p); } else saveLoc(); }
+  function addPlayer(name) {
+    if (mode === 'shared') { const p = cleanP(docId(name), { name, best: 0, char: chosen, games: 0 }); upsertShared(p); pushRemote(p); return p; }
+    const p = cleanP(Date.now().toString(36) + Math.random().toString(36).slice(2, 6), { name, best: 0, char: chosen, games: 0 });
+    loc.players.push(p); saveLoc(); return p;
+  }
+  function removePlayer(p) {
+    if (mode === 'shared') {
+      shared = shared.filter(q => q.id !== p.id);
+      const ref = remote.doc('ranking/' + p.id);
+      chain = chain.then(() => ref.delete()).catch(remoteFail);
+    } else { loc.players = loc.players.filter(q => q.id !== p.id); saveLoc(); }
+  }
+  function goLocal(reason) {
+    why = reason;
+    if (mode === 'shared') {
+      mode = 'local';
+      if (prof) {   // copia el jugador a este dispositivo para no perder la partida
+        let lp = loc.players.find(q => keyOf(q.name) === keyOf(prof.name));
+        if (!lp) { lp = cleanP(prof.id, prof); loc.players.push(lp); }
+        lp.best = Math.max(lp.best, prof.best); lp.char = prof.char; lp.games = Math.max(lp.games, prof.games);
+        prof = lp; saveLoc();
+      }
+    }
+    refreshUI();
+  }
+  function maybeShared() {
+    if (mode === 'local' && remote && sharedOk && why !== 'readonly' && why !== 'offline' && (state === 'menu' || state === 'players')) {
+      mode = 'shared'; why = 'ok'; prof = null;
+    }
+  }
+  function uploadLocal() {
+    loc.players.filter(p => p.best > 0).forEach(p => {
+      const id = docId(p.name), r = shared.find(q => q.id === id);
+      if (!r || r.best < p.best) {
+        const np = cleanP(id, { name: r ? r.name : p.name, best: p.best, char: p.char, games: (r ? r.games : 0) + p.games });
+        upsertShared(np); pushRemote(np);
+      }
+    });
+    loc.uploaded = true; saveLoc(); refreshUI();
+  }
+  /* Base de datos de Firebase por su API REST (sin librerías): lectura cada pocos segundos */
+  function fbAdapter(base) {
+    base = base.trim().replace(/\/+$/, '');
+    const req = async (path, opt) => {
+      let r;
+      try { r = await fetch(base + '/' + path + '.json', opt); } catch (e) { throw { code: 'unavailable' }; }
+      if (r.status === 401 || r.status === 403) throw { code: 'invalid_argument' };
+      if (!r.ok) throw { code: 'unavailable' };
+      return r.json();
+    };
+    let poke = null;
+    return {
+      doc: path => ({
+        set: b => req(path, { method: 'PUT', body: JSON.stringify(b) }).then(() => { if (poke) poke(); }),
+        delete: () => req(path, { method: 'DELETE' }).then(() => { if (poke) poke(); }),
+      }),
+      collection: path => ({ limit: () => ({ onSnapshot(next, err) {
+        let last = null, dead = false, fails = 0, iv = 0;
+        const pull = async () => {
+          if (dead) return;
+          try {
+            const d = (await req(path)) || {}; fails = 0;
+            const j = JSON.stringify(d);
+            if (j !== last) { last = j; next({ docs: Object.keys(d).map(id => ({ id, exists: true, data: () => d[id] })) }); }
+          } catch (e) {
+            if (e.code === 'invalid_argument' || ++fails >= 4) { dead = true; clearInterval(iv); if (err) err(e); }
+          }
+        };
+        iv = setInterval(pull, 6000); poke = pull; pull();
+        return () => { dead = true; clearInterval(iv); };
+      } }) }),
+    };
+  }
+  function startRemote(d) {
+    remote = d;
+    const timer = setTimeout(() => { if (!sharedOk) { why = 'offline'; refreshUI(); } }, 10000);
+    d.collection('ranking').limit(500).onSnapshot(snap => {
+      clearTimeout(timer);
+      shared = snap.docs.filter(x => x.exists).map(x => cleanP(x.id, x.data()));
+      if (!sharedOk) { sharedOk = true; if (why === 'loading' || why === 'offline') why = 'ok'; }
+      maybeShared();
+      if (mode === 'shared' && prof) {
+        const r = shared.find(q => q.id === prof.id);
+        if (r) { prof.best = Math.max(prof.best, r.best); prof.games = Math.max(prof.games, r.games); best = prof.best; }
+        else if (state === 'menu' || state === 'players') prof = null;
+      }
+      refreshUI();
+    }, () => { clearTimeout(timer); remote = null; goLocal('offline'); });
+  }
+  function connectShared() {
+    if (FIREBASE_URL && typeof fetch === 'function') { why = 'loading'; startRemote(fbAdapter(FIREBASE_URL)); return; }
+    const cl = window.claude;
+    if (!cl || typeof cl.use !== 'function') return;
+    why = 'loading';
+    Promise.all([cl.use('db'), cl.use('user')]).then(async ([d, u]) => {
+      if (!d) { why = 'none'; refreshUI(); return; }
+      let w = null; try { w = u ? await u.can('data.write') : null; } catch (e) {}
+      if (w === false) { why = 'readonly'; refreshUI(); return; }
+      startRemote(d);
+    }).catch(() => { why = 'none'; refreshUI(); });
+  }
+  function refreshUI() { if (state === 'players') renderPlayers(); renderMenuBest(); }
+  function usePlayer(p) { prof = mode === 'shared' ? Object.assign({}, p) : p; chosen = p.char; best = p.best; buildPeople(); toSelect(); }
+
+  /* ---------- selección de personaje ---------- */
+  const avaHTML = c => (c.girl ? '<i class="hb"></i>' : '') +
+    '<i class="face"></i><i class="cap"></i><i class="ey" style="left:33%"></i><i class="ey" style="left:58%"></i><i class="mo"></i>' +
+    (c.girl ? '<i class="bow"></i>' : '');
+  const rosterEl = $('roster');
+  let sel = chosen;
+  CHARS.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.className = 'pick';
+    b.innerHTML = `<div class="ava" style="--hair:${c.hair};--skin:${c.skin}">${avaHTML(c)}</div><div class="pn">${c.name}</div>`;
+    b.onclick = () => setSel(i);
+    b.onfocus = () => setSel(i);
+    rosterEl.appendChild(b);
+  });
+  const pickEls = [...rosterEl.children];
+  function setSel(i) {
+    sel = i; const c = CHARS[i];
+    pickEls.forEach((b, j) => b.classList.toggle('on', j === i));
+    const a = $('dAva'); a.style.setProperty && (a.style.setProperty('--hair', c.hair), a.style.setProperty('--skin', c.skin));
+    a.innerHTML = avaHTML(c);
+    $('dName').textContent = c.name; $('dRole').textContent = c.role; $('dDesc').textContent = c.desc;
+    $('dAbil').textContent = c.ability ? c.ability.icon + ' Habilidad · ' + c.ability.name + ': ' + c.ability.desc : '🔒 Habilidad: próximamente…';
+    $('dAbil').className = 'abil' + (c.ability ? ' on' : '');
+  }
+  function go() {
+    chosen = sel;
+    if (prof) { if (prof.char !== sel) { prof.char = sel; savePlayer(prof); } best = prof.best; }
+    buildPeople(); start();
+  }
+
+  /* ---------- pantalla de jugadores ---------- */
+  const plist = $('plist');
+  let confirmId = null;
+  function el(tag, cls, txt) { const n = document.createElement(tag); if (cls) n.className = cls; if (txt != null) n.textContent = txt; return n; }
+  function renderPlayers() {
+    plist.innerHTML = '';
+    const list = ranked();
+    if (!list.length) plist.appendChild(el('div', 'empty', 'Todavía no hay ningún frito apuntado. Escribe tu nombre arriba y a freír.'));
+    list.forEach((p, i) => {
+      const row = el('div', 'prow' + (prof && prof.id === p.id ? ' me' : ''));
+      if (confirmId === p.id) {
+        row.classList.add('conf');
+        const t = el('div', 'ctext', '¿Borrar a '); t.appendChild(el('b', '', p.name)); t.appendChild(document.createTextNode(' y su récord?'));
+        const yes = el('button', 'cbtn cyes', 'Borrar'), no = el('button', 'cbtn cno', 'No');
+        yes.onclick = () => {
+          removePlayer(p);
+          if (prof && prof.id === p.id) { prof = null; best = 0; }
+          confirmId = null; renderPlayers(); renderMenuBest();
+        };
+        no.onclick = () => { confirmId = null; renderPlayers(); };
+        row.append(t, yes, no); plist.appendChild(row);
+        setTimeout(() => no.focus && no.focus(), 0);
+        return;
+      }
+      row.appendChild(el('span', 'rk' + (i < 3 && p.best > 0 ? ' g' + (i + 1) : ''), String(i + 1)));
+      const b = el('button', 'pplay'); b.type = 'button';
+      const c = CHARS[p.char];
+      const a = el('div', 'ava mini'); a.style.cssText = `--hair:${c.hair};--skin:${c.skin}`; a.innerHTML = avaHTML(c);
+      const info = el('div', 'pinfo');
+      info.appendChild(el('span', 'pname', p.name));
+      info.appendChild(el('span', 'pmeta', 'con ' + c.name + ' · ' + p.games + (p.games === 1 ? ' partida' : ' partidas')));
+      const pb = el('span', 'pbest', fmt(p.best)); pb.appendChild(el('small', '', ' m'));
+      b.append(a, info, pb);
+      b.onclick = () => usePlayer(p);
+      const del = el('button', 'pdel', '✕'); del.type = 'button'; del.title = 'Borrar a ' + p.name; del.setAttribute && del.setAttribute('aria-label', 'Borrar a ' + p.name);
+      del.onclick = () => { confirmId = p.id; renderPlayers(); };
+      row.append(b, del); plist.appendChild(row);
+    });
+    const pill = $('modePill');
+    pill.textContent = mode === 'shared' ? '🌐 RANKING COMPARTIDO' : why === 'loading' ? '⏳ CONECTANDO…' : '📱 RANKING DE ESTE DISPOSITIVO';
+    pill.className = 'mode' + (mode === 'shared' ? ' on' : '');
+    $('storeNote').textContent =
+      mode === 'shared' ? 'Todos los que juegan a este Frito ven este ranking y suben aquí sus récords, cada uno desde su móvil.' :
+      why === 'loading' ? 'Conectando con el ranking compartido…' :
+      why === 'readonly' ? 'Tu cuenta puede jugar pero no guardar en el ranking compartido, así que se guarda en este dispositivo. Pide a quien te pasó el juego que revise el ranking online.' :
+      why === 'offline' ? 'No hay conexión con el ranking compartido. De momento se guarda en este dispositivo.' :
+      canSave ? 'Los nombres y récords se guardan en este navegador. Para competir, jugad todos en el mismo dispositivo.'
+              : 'Ojo: este navegador no deja guardar datos. Los récords se perderán al cerrar la página.';
+    const up = $('btnUpload'), nLoc = loc.players.filter(p => p.best > 0).length;
+    up.classList.toggle('hidden', !(mode === 'shared' && nLoc && !loc.uploaded));
+    up.textContent = 'Subir ' + nLoc + (nLoc === 1 ? ' récord' : ' récords') + ' de este dispositivo al ranking';
+  }
+  $('addForm').onsubmit = e => {
+    e.preventDefault();
+    const inp = $('nameIn'), name = norm(inp.value || '');
+    if (!name) { $('addErr').textContent = 'Pon un nombre, que hasta los tiesos tienen nombre.'; return; }
+    const ex = players().find(p => keyOf(p.name) === keyOf(name));
+    inp.value = ''; $('addErr').textContent = '';
+    usePlayer(ex || addPlayer(name));
+  };
+  function renderMenuBest() {
+    const top = ranked()[0];
+    $('bestMenu').textContent = top && top.best > 0 ? '👑 Líder: ' + top.name + ' · ' + fmt(top.best) + ' m' : '';
+  }
+
+  /* ---------- burbujas de aceite en el título ---------- */
+  const tb = document.querySelector('.titlebox');
+  for (let i = 0; i < 12; i++) {
+    const b = document.createElement('i'); b.className = 'bub';
+    const s = 2 + Math.random() * 3.2;
+    b.style.cssText = `left:${8 + Math.random() * 84}%;width:${s}cqw;height:${s}cqw;animation-delay:${-Math.random() * 2.6}s;animation-duration:${2 + Math.random() * 1.6}s`;
+    tb.appendChild(b);
+  }
+
+  function reset() {
+    dist = 0; v = V0; t = 0; cars = []; parts = []; relU = 0; pending = []; genEnd = PY + 60; prevU0 = genEnd - 640; prevLc = 0; entry = null; corridor = []; blockers = []; pathDir = 0; pathPrev = -1; pathMood = null; phraseLeft = 0; lastLeft = LANES.map(() => -1e9); heads = [{ lane: 2 + (Math.random() * 2 | 0), u: genEnd, phraseLeft: 0, phraseDir: 1, decoy: false }]; laneEnd = LANES.map(() => -1e9);
+    shake = 0; crashT = 0; crash = null; puffT = 0; lastKm = 0; abT = 0; abCd = 0; abGrace = 0; booms = [];
+    player = { lane: 2 + (Math.random() * 2 | 0), x: 0, rot: 0 };
+    player.x = laneX(player.lane);
+  }
+  reset();
+
+  function screens() {
+    menuEl.classList.toggle('hidden', state !== 'menu');
+    overEl.classList.toggle('hidden', state !== 'over');
+    selEl.classList.toggle('hidden', state !== 'select');
+    plEl.classList.toggle('hidden', state !== 'players');
+    renderMenuBest();
+  }
+  function start() { if (!prof) { toPlayers(); return; } best = prof.best; reset(); state = 'play'; screens(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
+  function toMenu() { reset(); state = 'menu'; maybeShared(); screens(); }
+  function toPlayers() { reset(); confirmId = null; state = 'players'; maybeShared(); $('addErr').textContent = flashMsg; flashMsg = ''; renderPlayers(); screens(); }
+  function toSelect() {
+    if (!prof) { toPlayers(); return; }
+    $('selSub').textContent = 'Juega ' + prof.name + '. Toca a tu frito y dale a ¡AL VOLANTE!';
+    state = 'select'; screens(); setSel(chosen); if (pickEls[chosen].focus) pickEls[chosen].focus(); }
+  screens();
+  $('btnStart').onclick = toPlayers; $('btnRetry').onclick = start; $('btnMenu').onclick = toMenu; $('btnBack').onclick = toPlayers; $('btnGo').onclick = go;
+  $('btnPBack').onclick = toMenu; $('btnUpload').onclick = uploadLocal;
+  connectShared(); $('btnSwap').onclick = toPlayers;
+
+  const curAb = () => CHARS[chosen].ability || null;
+  function useAbility() {
+    const ab = curAb();
+    if (state !== 'play' || !ab || abT > 0 || abCd > 0) return;
+    abT = ab.dur; shake = Math.max(shake, 6);
+    for (let i = 0; i < 18; i++) {
+      const a = i / 18 * 6.283;
+      parts.push({ k: 'spark', x: player.x, y: PY, vx: Math.cos(a) * 220, vy: Math.sin(a) * 220, life: 0.5, max: 0.5, c: i & 1 ? '#ffd23f' : '#fff6b0', r: 4 });
+    }
+  }
+  function move(d) {
+    if (state !== 'play') return;
+    player.lane = clamp(player.lane + d, 0, NL - 1);
+  }
+  addEventListener('keydown', e => {
+    const k = e.key;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) { if (k === 'Escape') toMenu(); return; }
+    if ((k === 'Enter' || k === ' ') && e.target && e.target.tagName === 'BUTTON' && !(state === 'select' && k === 'Enter' && e.target.classList.contains('pick'))) return;
+    if (state === 'select' && k === 'Enter') e.preventDefault();
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(k)) e.preventDefault();
+    if (state === 'play') {
+      if (e.repeat) return;
+      if (k === 'ArrowLeft' || k === 'a' || k === 'A') move(-1);
+      else if (k === 'ArrowRight' || k === 'd' || k === 'D') move(1);
+      else if (k === 'p' || k === 'P' || k === 'Escape') state = 'pause';
+      else if (k === ' ' || k === 'Shift' || k === 'w' || k === 'W' || k === 'ArrowUp') useAbility();
+    } else if (state === 'pause') {
+      if (['p', 'P', 'Escape', ' ', 'Enter'].includes(k)) state = 'play';
+    } else if (state === 'menu') {
+      if (k === 'Enter' || k === ' ') toPlayers();
+    } else if (state === 'players') {
+      if (k === 'Escape') { if (confirmId) { confirmId = null; renderPlayers(); } else toMenu(); }
+    } else if (state === 'over') {
+      if (k === 'Enter' || k === ' ') start();
+    } else if (state === 'select') {
+      const n = CHARS.length;
+      if (k >= '1' && k <= String(n)) { setSel(+k - 1); pickEls[+k - 1].focus && pickEls[+k - 1].focus(); return; }
+      if (k === 'Escape') { toPlayers(); return; }
+      const d = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[k];
+      if (d) { const j = (sel + d + n) % n; setSel(j); if (pickEls[j].focus) pickEls[j].focus(); }
+      else if (k === 'Enter') go();
+    }
+  });
+  cv.addEventListener('pointerdown', e => {
+    if (state === 'pause') { state = 'play'; return; }
+    if (state !== 'play') return;
+    const r = cv.getBoundingClientRect();
+    move((e.clientX - r.left) / r.width < 0.5 ? -1 : 1);
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') state = 'pause'; });
+
+  /* ---------- tráfico ---------- */
+  /* ---------- Generador de tráfico con salida garantizada ----------
+     Cada carril genera sus coches por su cuenta (sueltos, escalonados, a veces pegados).
+     La carretera se crea por tramos por delante de la pantalla. Antes de soltar un tramo se
+     comprueba, con una búsqueda por carriles, que hay al menos un camino para cruzarlo teniendo
+     en cuenta tu velocidad y el tiempo que se tarda en cambiar de carril. Si no lo hay, se quitan
+     coches hasta que lo haya. Además, desde cada carril por el que se puede entrar al tramo
+     existe salida, así que no hay trampas escondidas fuera de la pantalla.
+     Coordenada u: posición en píxeles dentro del "marco del tráfico" (todo el tráfico va igual de rápido).
+     relU: cuánto has avanzado tú en ese marco. Un coche en u se ve en y = PY - (u - relU). */
+  const difficulty = () => clamp(0.22 + dist / 6000 * 0.78, 0, 1);
+  const SEG = 640, DU = 5, BAND = 200;   // DU divide a SEG y a BAND: las celdas de tramos seguidos coinciden
+  const typeDims = { mini: [48, 80], car: [52, 100], van: [56, 118], truck: [58, 150] };
+  const pickType = (pm, pc, pv) => { const q = Math.random(); return q < pm ? 'mini' : q < pm + pc ? 'car' : q < pm + pc + pv ? 'van' : 'truck'; };
+  // Busca caminos por la carretera conocida, de w0 a uEnd. 'band' son las posiciones alcanzables
+  // (carril × celda) en la franja [w0, w0+BAND] que dejó la comprobación anterior: así no se pierde
+  // a quien está a mitad de un cambio de carril en la junta entre tramos.
+  // Antes de uSwitch usa el espacio de cambio del tramo anterior (LcOld), después el nuevo (Lc).
+  function pathCheck(segCars, w0, band, LcOld, Lc, uSwitch, uEnd, uNext) {
+    const N = Math.round((uEnd - w0) / DU), B = BAND / DU, ph = 50 * PSCALE - 4;
+    const clear = LANES.map(() => new Uint8Array(N + 1).fill(1));
+    for (const c of pending.concat(segCars)) {
+      const a = c.u - c.len / 2 - ph, b = c.u + c.len / 2 + ph;
+      if (b < w0 || a > uEnd) continue;
+      const i0 = Math.max(0, Math.floor((a - w0) / DU)), i1 = Math.min(N, Math.ceil((b - w0) / DU));
+      for (let k = i0; k <= i1; k++) clear[c.lane][k] = 0;
+    }
+    const pre = clear.map(row => { const p = new Int32Array(N + 2); for (let k = 0; k <= N; k++) p[k + 1] = p[k] + row[k]; return p; });
+    const okRange = (l, a, b) => pre[l][b + 1] - pre[l][a] === b - a + 1;
+    const stOld = Math.max(1, Math.ceil(LcOld / DU)), stNew = Math.max(1, Math.ceil(Lc / DU)), kSw = (uSwitch - w0) / DU;
+    const reach = LANES.map(() => new Uint8Array(N + 1));
+    for (let l = 0; l < NL; l++) {
+      if (!band) { reach[l][0] = clear[l][0]; continue; }
+      for (let k = 0; k <= B; k++) if (band[l][k] && clear[l][k]) reach[l][k] = 1;
+    }
+    for (let k = 0; k < N; k++) {
+      const steps = k < kSw ? stOld : stNew;
+      for (let l = 0; l < NL; l++) {
+        if (!reach[l][k]) continue;
+        if (clear[l][k + 1]) reach[l][k + 1] = 1;
+        const e = k + steps;
+        if (e <= N) for (const l2 of [l - 1, l + 1]) if (l2 >= 0 && l2 < NL && okRange(l, k, e) && okRange(l2, k, e)) reach[l2][e] = 1;
+      }
+    }
+    if (!LANES.some(l => reach[l][N])) return null;
+    const o = Math.round((uNext - w0) / DU);
+    return { next: reach.map(row => row.slice(o, o + B + 1)) };
+  }
+  /* Generador tipo laberinto:
+     1) Se diseña un camino de UN carril que gira muy a menudo (sin ritmo fijo, a veces en S).
+     2) Todo lo demás se llena de coches casi pegados: no quedan pasillos anchos ni sitios donde descansar.
+     3) En muchos giros el carril que dejas sigue abierto un poco y luego se cierra: callejones sin salida.
+     4) Una comprobación final asegura que el camino existe y se puede recorrer a tu velocidad. */
+  const TYPE_W = { mini: 0.3, car: 0.4, van: 0.2, truck: 0.1 };
+  function genSegment() {
+    const u0 = genEnd, u1 = u0 + SEG, dif = difficulty();
+    const ahead = (u0 - relU) / PPM, relNow = Math.max(4, v - TRAFFIC_SPEED);
+    const rel = v + accel(v) * ahead / relNow - TRAFFIC_SPEED + 2;   // velocidad prevista al llegar aquí
+    const relPx = rel * PPM;
+    const Lc = (0.22 - 0.08 * dif) * relPx + 18;   // espacio que necesitas para cambiar un carril (0,22 s → 0,14 s)
+    const margin = 50 * PSCALE - 6 + 6;            // distancia mínima de un coche al camino (el choque es a 50·escala − 6)
+    const refill = typeDims.mini[1] + 2 * margin + 12;   // hueco mínimo para meter un coche entre dos pasadas del camino
+    // 1) Caminos de un carril, planeados por delante. Hay una "cabeza" principal (el camino que siempre existe)
+    //    y, a veces, ramas: en un giro el camino se abre a los dos lados y no sabes cuál es el bueno.
+    //    La rama falsa sigue un rato (con sus propios giros) y acaba cortada por coches: callejón largo.
+    const valid = n => n >= 0 && n < NL;
+    const maxHeads = 2, pFork = 0.1 + 0.08 * dif;
+    const kill = h => { lastLeft[h.lane] = Math.max(lastLeft[h.lane], h.u); heads.splice(heads.indexOf(h), 1); };
+    for (let guard = 0; guard < 400 && Math.min(...heads.map(h => h.u)) < u1 + 700; guard++) {
+      const h = heads.reduce((a, b) => a.u <= b.u ? a : b);
+      if (h.decoy && h.u >= h.endAt) { kill(h); continue; }          // fin de la rama falsa: queda cortada
+      // velocidad que llevarás cuando llegues a este punto del camino
+      const tA = Math.max(0, h.u - relU) / (relNow * PPM), relA = (v + accel(v) * tA - TRAFFIC_SPEED + 2) * PPM;
+      const LcP = ((0.22 - 0.08 * dif) * relA + 18) * 1.15 + 12;
+      const others = heads.filter(o => o !== h);
+      const inGrace = o => (o.grace || 0) > h.u || (h.grace || 0) > h.u;   // recién separados: pueden ir juntos un momento
+      const near = n => others.some(o => Math.abs(o.lane - n) < 2 && !inGrace(o));   // dos caminos no van en carriles contiguos
+      // "Frases": 1 a 4 giros seguidos en el mismo sentido (casi sin pausa) y luego una pausa de duración muy variable
+      let run, nl;
+      const pd = h.phraseDir;
+      if (h.phraseLeft > 0 && valid(h.lane + pd) && lastLeft[h.lane + pd] + refill <= h.u + 0.04 * relA && !near(h.lane + pd)) {
+        run = Math.random() * 0.04 * relA; nl = h.lane + pd; h.phraseLeft--;
+      } else {
+        const r = Math.random();
+        run = (r < 0.38 ? Math.random() * 0.06 : r < 0.62 ? 0.08 + Math.random() * 0.2 : r < 0.88 ? 0.3 + Math.random() * 0.25 : 0.55 + Math.random() * 0.35) * relA * (1 - 0.25 * dif);
+        let opts = [h.lane - 1, h.lane + 1].filter(valid).map(n => ({ n, need: Math.max(0, lastLeft[n] + refill - (h.u + run)) }));
+        const apart = opts.filter(o => !near(o.n));
+        if (apart.length) opts = apart;
+        else if (h.decoy) { kill(h); continue; }                       // la rama falsa no tiene sitio: se corta aquí
+        const free = opts.filter(o => o.need === 0);
+        if (free.length) nl = free[Math.random() * free.length | 0].n;
+        else { const o = opts.reduce((a, b) => a.need <= b.need ? a : b); nl = o.n; run += o.need; }   // espera lo mínimo
+        h.phraseDir = nl - h.lane;
+        const q = Math.random(); h.phraseLeft = q < 0.4 ? 0 : q < 0.7 ? 1 : q < 0.9 ? 2 : 3;   // giros extra en esta frase
+      }
+      if (!h.decoy) for (const o of others.slice()) if (o.decoy && Math.abs(o.lane - nl) < 2 && !inGrace(o)) kill(o);   // el bueno manda: la rama falsa que estorba se corta
+      const x0 = h.u + run, x1 = x0 + LcP * (Math.random() < 0.3 ? 1 + Math.random() * 0.9 : 1);   // a veces el hueco para cambiar es más largo
+      corridor.push([h.lane, h.u, x0], [h.lane, x0, x1], [nl, x0, x1]);
+      // bifurcación: en este giro el camino también sigue recto, y esa rama gira luego hacia el otro lado
+      if (!h.decoy && heads.length < maxHeads && Math.random() < pFork && !others.some(o => Math.abs(o.lane - h.lane) < 2)) {
+        const len = (0.3 + Math.random() * 0.55) * relA;
+        const b = { lane: h.lane, u: x1, phraseLeft: 1, phraseDir: h.lane - nl, decoy: true, endAt: x1 + len, grace: x1 + 2 * LcP + 0.15 * relA };
+        h.grace = b.grace;
+        if (Math.random() < 0.5) { b.decoy = false; h.decoy = true; h.endAt = x1 + len; }   // cuál es la buena: al azar
+        heads.push(b);
+        h.u = x1; h.lane = nl;          // el carril viejo sigue abierto: lo usa la rama
+        continue;
+      }
+      let leftAt = x1;
+      if (Math.random() < 0.25 + 0.15 * dif) {                   // callejón corto: el carril que dejas sigue abierto un poco
+        leftAt = x1 + Math.min(110, (0.05 + Math.random() * 0.15) * relA);
+        corridor.push([h.lane, x1, leftAt]);
+      }
+      lastLeft[h.lane] = leftAt;
+      h.u = x1; h.lane = nl;
+    }
+    corridor = corridor.filter(c => c[2] > u0 - 2500);
+    // 2) relleno: en cada carril, coches casi pegados en todo lo que no sea camino
+    const kept = [];
+    for (let l = 0; l < NL; l++) {
+      const opens = corridor.filter(c => c[0] === l).map(c => [c[1] - margin, c[2] + margin]).sort((a, b) => a[0] - b[0]);
+      let pos = laneEnd[l] > -1e8 ? laneEnd[l] + 6 + Math.random() * 40 : u0;
+      for (let guard = 0; guard < 80 && pos < u1; guard++) {
+        const inside = opens.find(o => o[0] <= pos && pos < o[1]);
+        if (inside) { pos = inside[1]; continue; }
+        const next = opens.find(o => o[0] > pos), room = (next ? next[0] : Infinity) - pos;
+        const fit = Object.keys(TYPE_W).filter(t => typeDims[t][1] <= room);
+        if (!fit.length) { pos = next[0]; continue; }             // hueco más corto que un coche: queda un recoveco
+        let q = Math.random() * fit.reduce((a, t) => a + TYPE_W[t], 0), type = fit[0];
+        for (const t of fit) { q -= TYPE_W[t]; if (q <= 0) { type = t; break; } }
+        const dims = typeDims[type], cu = pos + dims[1] / 2;
+        kept.push({ lane: l, type, w: dims[0], len: dims[1], u: cu, color: CAR_COLORS[Math.random() * CAR_COLORS.length | 0] });
+        pos = cu + dims[1] / 2 + 6 + Math.random() * Math.min(44, Math.max(0, room - dims[1] - 6));
+      }
+    }
+    // 3) comprobación: el camino debe existir de verdad (si no, se quitan coches al azar hasta que exista)
+    const chk = list => pathCheck(list, u0 - 500, entry, prevLc || Lc, Lc, u0 + 220, u1 + 220, u1 - 500);
+    let out = chk(kept);
+    for (let guard = 0; !out && kept.length && guard < 200; guard++) { kept.splice(Math.random() * kept.length | 0, 1); out = chk(kept); }
+    if (!out) out = { next: null };
+    for (const c of kept) { pending.push(c); laneEnd[c.lane] = Math.max(laneEnd[c.lane], c.u + c.len / 2); }
+    entry = out.next; prevLc = Lc; prevU0 = u0; genEnd = u1;
+  }
+  function spawnTraffic(dt) {
+    relU += (v - TRAFFIC_SPEED) * PPM * dt;
+    while (genEnd < relU + PY + 1200) genSegment();
+    let k = 0;
+    for (const c of pending) {
+      if (c.u - relU < PY + 200) cars.push(Object.assign({ m: dist + (c.u - relU) / PPM, speed: TRAFFIC_SPEED }, c));
+      else pending[k++] = c;
+    }
+    pending.length = k;
+    if (pending.length > 400) pending.splice(0, pending.length - 400);
+  }
+  const carY = c => PY - (c.m - dist) * PPM;
+
+  function addBurst(x, y, n) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.283, s = 80 + Math.random() * 260;
+      parts.push({ k: 'spark', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.5 + Math.random() * 0.6, max: 1.1,
+        c: ['#ffd23f', '#ff7b1c', '#fff', '#ff3d2e'][i % 4], r: 3 + Math.random() * 5 });
+    }
+  }
+
+  function doCrash(c) {
+    state = 'crash'; crashT = 0; shake = 22;
+    crash = { x: (player.x + laneX(c.lane)) / 2, y: (PY + carY(c)) / 2 };
+    crash.dir = laneX(c.lane) > player.x ? -1 : 1;
+    addBurst(crash.x, crash.y, 34);
+    const d = Math.floor(dist);
+    newRecord = d > best && d > 0;
+    if (prof) { prof.games++; if (d > prof.best) prof.best = d; best = prof.best; savePlayer(prof); }
+    else if (newRecord) best = d;
+  }
+  function showOver() {
+    const d = Math.floor(dist);
+    $('overDist').textContent = d;
+    const phrase =
+      d < 250 ? 'Ni ha dado tiempo a calentar el aceite.' :
+      d < 750 ? 'Frito antes de llegar a fin de mes.' :
+      d < 1500 ? 'Vas más frito que la cuenta a día 25.' :
+      d < 3000 ? 'Frito, pero con estilo. Y sin gasolina.' :
+      d < 6000 ? 'Más tieso que la mojama… pero qué piloto.' :
+      'Leyenda de la Santiago Atascal. Sigues sin blanca.';
+    const who = prof ? prof.name : CHARS[chosen].name;
+    $('overMsg').textContent = who + ', ' + phrase.charAt(0).toLowerCase() + phrase.slice(1);
+    $('overRec').textContent = newRecord ? '¡NUEVO RÉCORD DE ' + who.toUpperCase() + '!' : 'Récord de ' + who + ': ' + fmt(best) + ' m';
+    if (prof) {
+      const list = ranked(), pos = list.findIndex(p => p.id === prof.id) + 1;
+      $('overRank').textContent = pos === 1 && list.length > 1 ? '👑 Vas primero de ' + list.length + ' fritos'
+        : list.length > 1 ? 'Puesto ' + pos + ' de ' + list.length + ' · líder: ' + list[0].name + ' (' + fmt(list[0].best) + ' m)' : '';
+    } else $('overRank').textContent = '';
+    state = 'over'; screens();
+  }
+
+  /* ---------- actualización ---------- */
+  function update(dt) {
+    if (state === 'menu' || state === 'select' || state === 'players') { dist += 30 * dt; t += dt; player.x += (laneX(2) - player.x) * Math.min(1, dt * 6); player.lane = 2; return; }
+    if (state === 'pause' || state === 'over') return;
+    t += dt;
+    if (state === 'play') {
+      v += accel(v) * dt;
+      dist += v * dt;
+      spawnTraffic(dt);
+      const tx = laneX(player.lane);
+      player.rot = clamp((tx - player.x) * 0.006, -0.25, 0.25);
+      player.x += (tx - player.x) * Math.min(1, dt * 19);   // cambio de carril más rápido
+      puffT -= dt;
+      if (puffT <= 0) { puffT = 0.05; parts.push({ k: 'puff', x: player.x + (Math.random() - .5) * 18, y: PY + 62 * PSCALE, vx: (Math.random() - .5) * 20, vy: 90 + v * 2, life: 0.55, max: 0.55, r: 4 }); }
+      if (abT > 0) { abT -= dt; if (abT <= 0) { abT = 0; abCd = (curAb() || { cd: 0 }).cd; abGrace = 0.35; } }
+      else if (abCd > 0) abCd = Math.max(0, abCd - dt);
+      if (abGrace > 0) abGrace -= dt;
+      for (const c of cars) {
+        if (c.dead) continue;
+        const cx = laneX(c.lane), sy = carY(c);
+        if (Math.abs(player.x - cx) < 26 * PSCALE + c.w / 2 - 4 && Math.abs(PY - sy) < 50 * PSCALE + c.len / 2 - 6) {
+          if (abT > 0 || abGrace > 0) { c.dead = true; addBurst(cx, sy, 26); shake = Math.max(shake, 12); booms.push({ x: cx, y: sy, t: 0 }); continue; }
+          doCrash(c); break;
+        }
+      }
+    } else if (state === 'crash') {
+      crashT += dt;
+      v *= Math.max(0, 1 - dt * 2.4);
+      dist += v * dt;
+      player.rot += crash.dir * dt * 7 * Math.max(0.2, 1 - crashT);
+      player.x += crash.dir * dt * 70 * Math.max(0, 1 - crashT);
+      if (crashT > 1.15) showOver();
+    }
+    for (const c of cars) c.m += c.speed * dt;
+    cars = cars.filter(c => !c.dead && carY(c) < H + 220);
+    for (const b of booms) b.t += dt;
+    booms = booms.filter(b => b.t < 0.6);
+    shake = Math.max(0, shake - dt * 40);
+    for (const p of parts) {
+      p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.k === 'spark') { p.vx *= 0.96; p.vy = p.vy * 0.96 + 200 * dt; }
+    }
+    parts = parts.filter(p => p.life > 0);
+  }
+
+  /* ---------- dibujo: utilidades ---------- */
+  function rr(x, y, w, h, r) {
+    ctx.beginPath();
+    if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); return; }
+    r = Math.min(r, w / 2, h / 2);
+    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+  function fillRR(x, y, w, h, r, fill, stroke, lw) {
+    rr(x, y, w, h, r); ctx.fillStyle = fill; ctx.fill();
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 2; ctx.stroke(); }
+  }
+  function ell(x, y, rx, ry, fill) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 6.283); ctx.fillStyle = fill; ctx.fill(); }
+  function circ(x, y, r, fill, stroke, lw) {
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fillStyle = fill; ctx.fill();
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 2; ctx.stroke(); }
+  }
+  function shade(hex, a) {
+    const n = parseInt(hex.slice(1), 16);
+    const f = c => clamp(Math.round(c + (a > 0 ? (255 - c) * a : c * a)), 0, 255);
+    return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+  }
+
+  /* ---------- dibujo: escenario ---------- */
+  function drawSceneryBase() {
+    const off = (dist * PPM) % 320;
+    for (let i = -2; i < Math.ceil(H / 160) + 2; i++) {
+      ctx.fillStyle = (i & 1) ? '#58b34a' : '#4fa843';
+      ctx.fillRect(0, i * 160 + off, W, 160);
+    }
+  }
+  function signSide(j) { return j % 2 === 0 ? 0 : 1; }
+  function signBlocks(m, side) {
+    const j = Math.round(m / 250);
+    return j >= 0 && signSide(j) === side && Math.abs(m - 250 * j) < 45;
+  }
+  function drawTree(x, y, rad, r) {
+    ell(x + 7, y + 9, rad, rad * 0.9, 'rgba(0,0,0,.22)');
+    const g = ['#2f9e44', '#37a84b', '#2b8f3f', '#3fae52'][(r * 4) | 0];
+    circ(x, y, rad, g, '#1b5e2a', 3);
+    circ(x - rad * .3, y - rad * .32, rad * .36, 'rgba(160,240,150,.55)');
+    circ(x + rad * .35, y + rad * .25, rad * .16, 'rgba(0,60,20,.25)');
+  }
+  function drawBuilding(x, y, w, h, r) {
+    const walls = ['#e8d5a8', '#d9b382', '#c9c3b5', '#e6c2a0'];
+    ell(x + w / 2 + 6, y + h / 2 + 7, w / 2, h / 2, 'rgba(0,0,0,.2)');
+    fillRR(x, y, w, h, 6, walls[(r * 4) | 0], '#5b4630', 3);
+    fillRR(x + 7, y + 7, w - 14, h - 14, 3, '#c1553a', '#8e3a25', 2);
+    ctx.strokeStyle = '#a8452e'; ctx.lineWidth = 1.5;
+    for (let yy = y + 16; yy < y + h - 8; yy += 9) { ctx.beginPath(); ctx.moveTo(x + 9, yy); ctx.lineTo(x + w - 9, yy); ctx.stroke(); }
+    fillRR(x + w - 26, y + 14, 12, 12, 2, '#6d5a4a', '#3b2d22', 2);
+  }
+  function drawDecor(mMin, mMax) {
+    const STEP = 24;
+    for (let k = Math.floor(mMin / STEP); k <= Math.ceil(mMax / STEP); k++) {
+      const m = k * STEP;
+      for (let side = 0; side < 2; side++) {
+        if (signBlocks(m, side)) continue;
+        const r = rnd(k * 13.37 + side * 91.7), r2 = rnd(k * 5.11 + side * 17.3 + 1), r3 = rnd(k * 2.71 + side * 33.1 + 2);
+        const y = PY - (m - dist) * PPM + (r3 - .5) * 60;
+        if (y < -130 || y > H + 130) continue;
+        const bx = side ? ROAD_R + 12 : 8;
+        if (r < 0.45) { const rad = 15 + r2 * 11; drawTree(bx + rad + r3 * (GR - 2 * rad), y, rad, r2); }
+        else if (r < 0.62) { const w = Math.min(GR - 4, 60 + r2 * 26), h = 66 + r3 * 40; drawBuilding(bx + (GR - w) * r2, y - h / 2, w, h, r3); }
+        else if (r < 0.8) { const rad = 9 + r2 * 6; drawTree(bx + rad + r3 * (GR - 2 * rad), y, rad, r3); }
+      }
+    }
+  }
+  function fitFont(txt, maxW, size, weight) {
+    let s = size;
+    for (; s > 6; s--) { ctx.font = `${weight} ${s}px Arial, Helvetica, sans-serif`; if (ctx.measureText(txt).width <= maxW) break; }
+  }
+  function drawSigns(mMin, mMax) {
+    for (let j = Math.max(0, Math.floor(mMin / 250)); j <= Math.ceil(mMax / 250); j++) {
+      const y = PY - (250 * j - dist) * PPM;
+      if (y < -90 || y > H + 90) continue;
+      const side = signSide(j), w = ROAD_L - 12, x0 = side ? ROAD_R + 6 : 6, h = 76;
+      ell(x0 + w / 2 + 6, y + h / 2 + 12, w / 2, 14, 'rgba(0,0,0,.25)');
+      fillRR(x0 + 14, y + h / 2 - 2, 8, 16, 2, '#6b6f78', '#2b2d33', 2);
+      fillRR(x0 + w - 22, y + h / 2 - 2, 8, 16, 2, '#6b6f78', '#2b2d33', 2);
+      fillRR(x0, y - h / 2, w, h, 9, '#0b6e3c', '#fff', 4);
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      fitFont('SANTIAGO', w - 16, 17, 'bold'); ctx.fillText('SANTIAGO', x0 + w / 2, y - 22);
+      fitFont('ATASCAL', w - 16, 17, 'bold'); ctx.fillText('ATASCAL', x0 + w / 2, y - 5);
+      ctx.fillStyle = '#ffd23f';
+      const km = (j * 0.25).toFixed(2).replace('.', ',');
+      fitFont('KM ' + km, w - 14, 20, '900'); ctx.fillText('KM ' + km, x0 + w / 2, y + 21);
+    }
+  }
+  function drawRoad() {
+    ctx.fillStyle = '#3b3e47'; ctx.fillRect(ROAD_L, 0, ROAD_R - ROAD_L, H);
+    for (let i = 0; i < NL; i++) { if (i & 1) { ctx.fillStyle = 'rgba(255,255,255,.025)'; ctx.fillRect(ROAD_L + LANE * i, 0, LANE, H); } }
+    const off = (dist * PPM) % 80;
+    for (let y = -80; y < H + 80; y += 40) {
+      const alt = (Math.round((y - 0) / 40) & 1) === 0;
+      ctx.fillStyle = alt ? '#e9e9e9' : '#d63a2f';
+      const yy = y + off;
+      ctx.fillRect(ROAD_L - 10, yy, 10, 40); ctx.fillRect(ROAD_R, yy, 10, 40);
+    }
+    ctx.fillStyle = '#f2f2f2'; ctx.fillRect(ROAD_L + 6, 0, 4, H); ctx.fillRect(ROAD_R - 10, 0, 4, H);
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    for (let i = 1; i < NL; i++) for (let y = -80; y < H + 80; y += 80) ctx.fillRect(ROAD_L + LANE * i - 2, y + off, 4, 40);
+  }
+
+  /* ---------- dibujo: coches ---------- */
+  function drawTraffic(c) {
+    const x = laneX(c.lane), y = carY(c);
+    if (y < -150 || y > H + 150) return;
+    const w = c.w, L = c.len, hl = L / 2, hw = w / 2;
+    ctx.save(); ctx.translate(x, y);
+    ell(4, 6, hw + 4, hl + 3, 'rgba(0,0,0,.28)');
+    ctx.fillStyle = '#141414';
+    for (const wy of [-hl + (L < 90 ? 18 : 22), hl - (L < 90 ? 18 : 22)]) { fillRR(-hw - 3, wy - 11, 6, 22, 3, '#141414'); fillRR(hw - 3, wy - 11, 6, 22, 3, '#141414'); }
+    if (c.type === 'truck') {
+      fillRR(-hw, hl - 100, w, 100, 5, '#e9edf2', '#2b2b2b', 3);
+      ctx.fillStyle = c.color; ctx.fillRect(-hw + 3, hl - 62, w - 6, 8);
+      ctx.fillStyle = '#c9d0d8'; ctx.fillRect(-hw + 3, hl - 88, w - 6, 3); ctx.fillRect(-hw + 3, hl - 24, w - 6, 3);
+      fillRR(-hw + 2, -hl, w - 4, 52, 10, c.color, '#2b2b2b', 3);
+      fillRR(-hw + 8, -hl + 14, w - 16, 14, 4, '#a8dcef', '#2b2b2b', 2);
+      fillRR(-hw + 8, -hl + 33, w - 16, 10, 3, shade(c.color, .25));
+      ctx.fillStyle = '#ffe27a'; ctx.fillRect(-hw + 6, -hl + 2, 9, 4); ctx.fillRect(hw - 15, -hl + 2, 9, 4);
+    } else {
+      fillRR(-hw, -hl, w, L, 14, c.color, '#2b2b2b', 3);
+      fillRR(-hw + 6, -hl + (c.type === 'van' ? 30 : c.type === 'mini' ? 28 : 34), w - 12, L - (c.type === 'van' ? 40 : c.type === 'mini' ? 54 : 66), 9, shade(c.color, c.type === 'van' ? .55 : .28), '#2b2b2b', 2);
+      fillRR(-hw + 5, -hl + 16, w - 10, 15, 5, '#a8dcef', '#2b2b2b', 2);
+      if (c.type === 'car' || c.type === 'mini') fillRR(-hw + 6, hl - (c.type === 'mini' ? 26 : 33), w - 12, 12, 4, '#8fc7de', '#2b2b2b', 2);
+      ctx.fillStyle = '#ffe27a'; ctx.fillRect(-hw + 5, -hl + 3, 10, 4); ctx.fillRect(hw - 15, -hl + 3, 10, 4);
+      ctx.fillStyle = '#ff3d2e'; ctx.fillRect(-hw + 5, hl - 7, 10, 4); ctx.fillRect(hw - 15, hl - 7, 10, 4);
+    }
+    ctx.restore();
+  }
+
+  function drawHead(p, spd) {
+    const bob = Math.sin(t * 9 + p.x) * 0.8;
+    const px = p.x, py = p.y + bob, r = 8.5;
+    if (p.girl) { const fl = Math.sin(t * 12 + p.x * 2) * (1 + spd * 1.5); ell(px + fl, py + 10, 7.5, 10.5, p.hair); }
+    circ(px - r + 0.5, py + 1, 2.6, p.skin, '#2b2b2b', 1); circ(px + r - 0.5, py + 1, 2.6, p.skin, '#2b2b2b', 1);
+    circ(px, py, r, p.skin, '#2b2b2b', 1.6);
+    ctx.beginPath(); ctx.arc(px, py + (p.girl ? 2.6 : 2.2), r - 0.4, 0, 6.283); ctx.fillStyle = p.hair; ctx.fill();
+    ctx.strokeStyle = shade(p.hair, -.45); ctx.lineWidth = 1; ctx.stroke();
+    if (p.girl) circ(px + 5, py - 1, 2.2, '#ff5fa2', '#2b2b2b', 1);
+  }
+  function drawPlayer() {
+    ctx.save(); ctx.translate(player.x, PY); ctx.rotate(player.rot); ctx.scale(PSCALE, PSCALE);
+    ell(4, 7, 36, 66, 'rgba(0,0,0,.3)');
+    for (const [sx, sy] of [[-1, -36], [1, -36], [-1, 38], [1, 38]]) fillRR(sx * 33 - 4.5, sy - 12, 9, 24, 3, '#141414');
+    fillRR(-31, -59, 62, 118, 20, '#ffffff', '#2b2b2b', 3);
+    ctx.strokeStyle = '#d6dbe0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-18, -44); ctx.quadraticCurveTo(0, -50, 18, -44); ctx.stroke();
+    fillRR(-27, -30, 54, 8, 3, '#bfe6f5', '#2b2b2b', 2);
+    fillRR(-25, -20, 50, 74, 10, '#7a2a20', '#2b2b2b', 2);
+    fillRR(-24, -15, 22, 18, 6, '#c0392b'); fillRR(2, -15, 22, 18, 6, '#c0392b'); fillRR(-24, 19, 48, 20, 7, '#c0392b');
+    ctx.fillStyle = '#ffe27a'; ctx.fillRect(-26, -56, 12, 4); ctx.fillRect(14, -56, 12, 4);
+    ctx.fillStyle = '#ff3d2e'; ctx.fillRect(-26, 54, 12, 4); ctx.fillRect(14, 54, 12, 4);
+    ctx.beginPath(); ctx.arc(-12, -17, 6, Math.PI * 1.05, Math.PI * 1.95); ctx.strokeStyle = '#1e1e1e'; ctx.lineWidth = 3; ctx.stroke();
+    const spd = clamp((v - 25) / 70, 0, 1);
+    for (const p of PEOPLE) drawHead(p, spd);
+    if (abT > 0 && !(abT < 1.2 && Math.sin(t * 28) < 0)) {
+      const pu = 1 + Math.sin(t * 10) * 0.04;
+      ctx.beginPath(); ctx.ellipse(0, 0, 50 * pu, 78 * pu, 0, 0, 6.283);
+      ctx.fillStyle = 'rgba(255,214,64,.22)'; ctx.fill();
+      ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(255,200,40,.95)'; ctx.stroke();
+      ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.beginPath(); ctx.ellipse(0, 0, 42 * pu, 70 * pu, 0, 3.6, 5.2); ctx.stroke();
+      ctx.font = `22px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 5; ctx.strokeStyle = '#2a0e04'; ctx.strokeText('€', 0, -86); ctx.fillStyle = '#ffd23f'; ctx.fillText('€', 0, -86);
+    }
+    ctx.restore();
+  }
+
+  /* ---------- dibujo: partículas, HUD ---------- */
+  function drawParts() {
+    for (const p of parts) {
+      const a = clamp(p.life / p.max, 0, 1);
+      if (p.k === 'puff') { ctx.globalAlpha = a * 0.45; circ(p.x, p.y, p.r + (1 - a) * 12, '#e8e8e8'); }
+      else { ctx.globalAlpha = Math.min(1, a * 1.6); circ(p.x, p.y, p.r * (0.4 + a * 0.6), p.c); }
+    }
+    ctx.globalAlpha = 1;
+  }
+  function drawBoom() {
+    if (!crash) return;
+    const k = clamp(crashT / 0.18, 0, 1), sc = (0.6 + 0.5 * k) * (1 + Math.sin(crashT * 30) * 0.03);
+    ctx.save(); ctx.translate(crash.x, crash.y - 30); ctx.scale(sc, sc); ctx.rotate(-0.12);
+    const star = (R, r, col, st) => {
+      ctx.beginPath();
+      for (let i = 0; i < 16; i++) { const rad = i & 1 ? r : R, a = i / 16 * 6.283; ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad); }
+      ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = st; ctx.lineWidth = 4; ctx.stroke();
+    };
+    star(88, 52, '#ff7b1c', '#2a0e04'); star(66, 38, '#ffd23f', '#2a0e04');
+    ctx.font = `34px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 7; ctx.strokeStyle = '#2a0e04'; ctx.strokeText('¡PUM!', 0, 2);
+    ctx.fillStyle = '#e63b1f'; ctx.fillText('¡PUM!', 0, 2);
+    ctx.restore();
+  }
+  function hudPanel(x, y, w, h) { fillRR(x, y, w, h, 14, 'rgba(32,12,4,.72)', '#ffd36b', 3); }
+  function drawHUD() {
+    hudPanel(14, 14, 190, 78);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#ffd36b'; ctx.font = `13px ${FONT}`; ctx.fillText('DISTANCIA', 28, 36);
+    ctx.fillStyle = '#fff'; ctx.font = `38px ${FONT}`;
+    const d = Math.floor(dist); ctx.fillText(d, 28, 76);
+    const dw = ctx.measureText(d).width; ctx.font = `18px ${FONT}`; ctx.fillStyle = '#ffd36b'; ctx.fillText('m', 34 + dw, 76);
+    const who = (prof ? prof.name.toUpperCase() + ' · ' : '') + 'AL VOLANTE: ' + CHARS[chosen].name.toUpperCase();
+    ctx.font = `12px ${FONT}`; const ww = ctx.measureText(who).width;
+    fillRR(14, 98, ww + 24, 26, 13, 'rgba(32,12,4,.72)', '#ffd36b', 2);
+    ctx.fillStyle = '#ffe9b8'; ctx.textAlign = 'left'; ctx.fillText(who, 26, 116);
+    hudPanel(W - 164, 14, 150, 52);
+    ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.font = `26px ${FONT}`; ctx.fillText(Math.round(v * 2.4), W - 70, 49);
+    ctx.fillStyle = '#ffd36b'; ctx.font = `14px ${FONT}`; ctx.fillText('km/h', W - 28, 49);
+    if (best) { ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.font = `13px ${FONT}`; ctx.globalAlpha = .85; ctx.fillText('Tu récord ' + fmt(best) + ' m', W - 20, 88); ctx.globalAlpha = 1; }
+    if (state === 'play' && t < 4.5) {
+      ctx.globalAlpha = clamp(4.5 - t, 0, 1);
+      const hint = curAb() ? '← → ESQUIVA · ESPACIO: ' + curAb().name.toUpperCase() : '←  →   ESQUIVA  ';
+      ctx.font = `${curAb() ? 16 : 20}px ${FONT}`; const hw = ctx.measureText(hint).width + 40;
+      fillRR(W / 2 - hw / 2, H - 70, hw, 44, 22, 'rgba(32,12,4,.75)', '#ffd36b', 3);
+      ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText(hint, W / 2, H - 41);
+      ctx.globalAlpha = 1;
+    }
+    if (state === 'pause') {
+      ctx.fillStyle = 'rgba(20,8,3,.6)'; ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = 'center'; ctx.font = `64px ${FONT}`; ctx.lineWidth = 9; ctx.strokeStyle = '#2a0e04'; ctx.strokeText('PAUSA', W / 2, H / 2);
+      ctx.fillStyle = '#ffd36b'; ctx.fillText('PAUSA', W / 2, H / 2);
+      ctx.font = `20px ${FONT}`; ctx.fillStyle = '#fff'; ctx.fillText('toca o pulsa P para seguir', W / 2, H / 2 + 44);
+    }
+  }
+
+  function draw() {
+    ctx.setTransform(S, 0, 0, S, 0, 0);
+    ctx.save();
+    if (shake > 0) ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
+    drawSceneryBase();
+    const mMin = dist - (H + 160 - PY) / PPM, mMax = dist + (PY + 200) / PPM;
+    drawDecor(mMin, mMax);
+    drawRoad();
+    drawSigns(mMin, mMax);
+    for (const c of cars) drawTraffic(c);
+    drawParts();
+    drawPlayer();
+    for (const b of booms) {
+      const k = b.t / 0.6; ctx.save(); ctx.globalAlpha = 1 - k; ctx.translate(b.x, b.y - 20 - k * 40); ctx.scale(0.6 + k * 0.4, 0.6 + k * 0.4);
+      ctx.font = `30px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 7; ctx.strokeStyle = '#2a0e04'; ctx.strokeText('¡BOOM!', 0, 0); ctx.fillStyle = '#ffd23f'; ctx.fillText('¡BOOM!', 0, 0);
+      ctx.restore();
+    }
+    drawBoom();
+    ctx.restore();
+    if (state !== 'menu' && state !== 'select' && state !== 'players') drawHUD();
+  }
+
+  const abBtn = $('abBtn');
+  let abKey = '';
+  function abUI() {
+    const ab = curAb(), show = !!ab && (state === 'play' || state === 'pause' || state === 'crash');
+    const st = !show ? 'off' : abT > 0 ? 'act' : abCd > 0 ? 'cd' : 'rdy';
+    const p = !show ? 0 : abT > 0 ? abT / ab.dur : abCd > 0 ? 1 - abCd / ab.cd : 1;
+    const lab = st === 'act' ? abT.toFixed(1) + ' s' : st === 'cd' ? Math.ceil(abCd) + ' s' : 'ESPACIO';
+    const key = st + '|' + Math.round(p * 100) + '|' + lab;
+    if (key === abKey) return; abKey = key;
+    abBtn.classList.toggle('hidden', !show);
+    if (!show) return;
+    abBtn.className = 'abbtn ' + st;
+    abBtn.style.setProperty && abBtn.style.setProperty('--p', p.toFixed(3));
+    $('abIco').textContent = ab.icon; $('abName').textContent = ab.name; $('abLab').textContent = lab;
+  }
+  if (abBtn) {
+    abBtn.onpointerdown = e => { if (e && e.preventDefault) e.preventDefault(); if (e && e.stopPropagation) e.stopPropagation(); useAbility(); };
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    update(dt); draw(); abUI();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
