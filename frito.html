@@ -226,12 +226,14 @@
   const CHARS = [
     { name: 'Adriana', girl: true, hair: '#7a4520', skin: '#fbd3b0', role: 'Frita crujiente',
       desc: 'Pide agua del grifo en la terraza y lo llama «detox». Lleva tan bien lo de ser tiesa que ya da clases.' },
-    { name: 'Berta', girl: true, hair: '#c0392b', skin: '#f1c27d', role: 'Frita a 180 °C',
-      desc: 'Lleva tres meses «a punto de cobrar». Mientras tanto, el aceite ya hierve y la cuenta echa humo.' },
+    { name: 'Berta', girl: true, hair: '#c0392b', skin: '#f1c27d', role: 'Frita a 180 °C', moto: true,
+      desc: 'Lleva tres meses «a punto de cobrar». Como no le llega para el coche, va en su moto lila, que tampoco ha terminado de pagar.',
+      ability: { kind: 'arcen', name: 'Por el arcén', icon: '🏍️', dur: 4, cd: 22, shout: '¡¡APARTA, LILA!!',
+        desc: 'Durante 4 s puede salirse a los arcenes, donde no hay coches. Al acabar tiene que volver a la carretera (si sigue fuera, se mete sola). Se recarga en 22 s.' } },
     { name: 'Amalia', girl: true, hair: '#c9a456', skin: '#f6caa0', role: 'Reina del Bizum',
       desc: 'Divide la cuenta hasta el último céntimo, con la propina incluida. Te manda un Bizum de 0,40 € y se queda tan ancha.',
-      ability: { name: 'Bizum blindado', icon: '🛡️', dur: 5, cd: 25,
-        desc: 'Durante 5 s nada la toca: los coches que embiste revientan. Se recarga en 25 s.' } },
+      ability: { kind: 'escudo', name: 'Bizum blindado', icon: '🛡️', dur: 4, cd: 30, shout: '¡HOSTIA, EL RETROVISOR!',
+        desc: 'Durante 4 s aguanta UN golpe: ese coche revienta y ella solo pierde el retrovisor. Se recarga en 30 s.' } },
     { name: 'Borja', girl: false, hair: '#3b2412', skin: '#f1c27d', role: 'Frito de bar',
       desc: 'Dice que «invierte en cripto». En realidad está más frito que una croqueta del bar de abajo, y con menos relleno.' },
     { name: 'Jorge', girl: false, hair: '#1f1f26', skin: '#d99b6c', role: 'El Frito Mayor',
@@ -249,7 +251,7 @@
   buildPeople();
 
   let state = 'menu', dist = 0, v = 25, t = 0, cars = [], parts = [];
-  let abT = 0, abCd = 0, abGrace = 0, booms = [];
+  let abT = 0, abCd = 0, abGrace = 0, booms = [], shout = null;
   let crashDist = 0, player, shake = 0, crashT = 0, best = 0, newRecord = false, puffT = 0, crash = null, lastKm = 0;
 
   const $ = id => document.getElementById(id);
@@ -546,7 +548,7 @@
 
   function reset() {
     dist = 0; v = V0; t = 0; cars = []; parts = [];
-    shake = 0; crashT = 0; crash = null; puffT = 0; lastKm = 0; abT = 0; abCd = 0; abGrace = 0; booms = [];
+    shake = 0; crashT = 0; crash = null; puffT = 0; lastKm = 0; abT = 0; abCd = 0; abGrace = 0; booms = []; shout = null;
     player = { lane: 2 + (Math.random() * 2 | 0), x: 0, rot: 0 };
     player.x = laneX(player.lane);
     resetTraffic();
@@ -576,14 +578,23 @@
     const ab = curAb();
     if (state !== 'play' || !ab || abT > 0 || abCd > 0) return;
     abT = ab.dur; shake = Math.max(shake, 6);
+    shout = { text: ab.shout, t: 0 };
     for (let i = 0; i < 18; i++) {
       const a = i / 18 * 6.283;
       parts.push({ k: 'spark', x: player.x, y: PY, vx: Math.cos(a) * 220, vy: Math.sin(a) * 220, life: 0.5, max: 0.5, c: i & 1 ? '#ffd23f' : '#fff6b0', r: 4 });
     }
   }
+  const onArcen = () => abT > 0 && curAb() && curAb().kind === 'arcen';
+  const isMoto = () => !!CHARS[chosen].moto;
   function move(d) {
     if (state !== 'play') return;
-    player.lane = clamp(player.lane + d, 0, NL - 1);
+    const out = onArcen() ? 1 : 0;   // con «Por el arcén» los arcenes cuentan como carril -1 y NL
+    player.lane = clamp(player.lane + d, -out, NL - 1 + out);
+  }
+  function endAbility() {
+    const ab = curAb() || { cd: 0 };
+    abT = 0; abCd = ab.cd;
+    if (ab.kind === 'arcen' && (player.lane < 0 || player.lane >= NL)) player.lane = clamp(player.lane, 0, NL - 1);   // se acabó el arcén: a la carretera
   }
   addEventListener('keydown', e => {
     const k = e.key;
@@ -943,19 +954,29 @@
       gt += dt; v = Vat(gt); dist = Pat(gt);
       spawnTraffic();
       if (zoneBanner > 0) zoneBanner -= dt;
+      if (shout) shout.t += dt;
       const tx = laneX(player.lane);
       player.rot = clamp((tx - player.x) * 0.006, -0.25, 0.25);
       player.x += (tx - player.x) * Math.min(1, dt * 19);   // cambio de carril más rápido
       puffT -= dt;
       if (puffT <= 0) { puffT = 0.05; parts.push({ k: 'puff', x: player.x + (Math.random() - .5) * 18, y: PY + 62 * PSCALE, vx: (Math.random() - .5) * 20, vy: 90 + v * 2, life: 0.55, max: 0.55, r: 4 }); }
-      if (abT > 0) { abT -= dt; if (abT <= 0) { abT = 0; abCd = (curAb() || { cd: 0 }).cd; abGrace = 0.35; } }
+      if (abT > 0) { abT -= dt; if (abT <= 0) endAbility(); }
       else if (abCd > 0) abCd = Math.max(0, abCd - dt);
       if (abGrace > 0) abGrace -= dt;
       for (const c of cars) {
         if (c.dead) continue;
         const cx = carX(c), sy = carY(c);
-        if (Math.abs(player.x - cx) < 26 * PSCALE + c.w / 2 - 4 && Math.abs(PY - sy) < 50 * PSCALE + c.len / 2 - 6) {
-          if (abT > 0 || abGrace > 0) { c.dead = true; addBurst(cx, sy, 26); shake = Math.max(shake, 12); booms.push({ x: cx, y: sy, t: 0 }); continue; }
+        if (Math.abs(player.x - cx) < (isMoto() ? 14 : 26) * PSCALE + c.w / 2 - 4 && Math.abs(PY - sy) < 50 * PSCALE + c.len / 2 - 6) {
+          const shield = abT > 0 && curAb().kind === 'escudo';
+          if (shield || abGrace > 0) {
+            c.dead = true; addBurst(cx, sy, 26); shake = Math.max(shake, 12); booms.push({ x: cx, y: sy, t: 0 });
+            if (shield) {   // el escudo aguanta un solo golpe: adiós retrovisor
+              endAbility(); abGrace = 0.4;
+              const sx = cx < player.x ? -1 : 1;
+              parts.push({ k: 'mirror', x: player.x + sx * 22, y: PY - 20, vx: sx * 260, vy: -320, life: 1.1, max: 1.1, r: 0, a: 0 });
+            }
+            continue;
+          }
           doCrash(c); break;
         }
       }
@@ -975,6 +996,7 @@
     for (const p of parts) {
       p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt;
       if (p.k === 'spark') { p.vx *= 0.96; p.vy = p.vy * 0.96 + 200 * dt; }
+      if (p.k === 'mirror') { p.vy += 900 * dt; p.a += dt * 14; }
     }
     parts = parts.filter(p => p.life > 0);
   }
@@ -1200,7 +1222,80 @@
     ctx.strokeStyle = shade(p.hair, -.45); ctx.lineWidth = 1; ctx.stroke();
     if (p.girl) circ(px + 5, py - 1, 2.2, '#ff5fa2', '#2b2b2b', 1);
   }
+  // la moto de Berta: negra con detalles lila
+  function drawMoto() {
+    const spd = clamp((v - 25) / 70, 0, 1), c = CHARS[chosen];
+    ell(3, 8, 20, 62, 'rgba(0,0,0,.3)');
+    fillRR(-8, 26, 16, 34, 7, '#141414');                       // rueda trasera
+    fillRR(-7, -60, 14, 30, 7, '#141414');                      // rueda delantera
+    ctx.fillStyle = '#5b5f66'; ctx.fillRect(-2, -54, 4, 18); ctx.fillRect(-2, 32, 4, 22);
+    fillRR(-5, -44, 10, 22, 4, '#3a2b52', '#111', 2);           // horquilla
+    fillRR(-15, -30, 30, 70, 13, '#1d1626', '#0c0a10', 3);      // chasis
+    fillRR(-12, -26, 24, 26, 10, '#8e5bd6', '#0c0a10', 2);      // depósito lila
+    ctx.fillStyle = '#c9a7ff'; ctx.fillRect(-2, -25, 4, 24);
+    fillRR(-11, 4, 22, 30, 8, '#2a2036', '#0c0a10', 2);         // asiento
+    fillRR(-13, 34, 26, 14, 5, '#b48cf0', '#0c0a10', 2);        // colín lila
+    ctx.fillStyle = '#ff3d2e'; ctx.fillRect(-6, 46, 12, 4);
+    ctx.fillStyle = '#ffe27a'; ctx.beginPath(); ctx.arc(0, -46, 5, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = '#0c0a10'; ctx.lineWidth = 4; ctx.lineCap = 'round';  // manillar
+    ctx.beginPath(); ctx.moveTo(-24, -30); ctx.lineTo(24, -30); ctx.stroke();
+    fillRR(-30, -36, 9, 7, 3, '#ffffff', '#111', 1.5); fillRR(21, -36, 9, 7, 3, '#ffffff', '#111', 1.5);   // retrovisores
+    // Berta: brazos al manillar, chaqueta lila y melena al viento
+    ctx.strokeStyle = c.skin; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(-10, 2); ctx.lineTo(-20, -27); ctx.moveTo(10, 2); ctx.lineTo(20, -27); ctx.stroke();
+    ctx.lineCap = 'butt';
+    fillRR(-14, -6, 28, 26, 11, '#6d3fb0', '#0c0a10', 2);
+    const fl = Math.sin(t * 13) * (1.5 + spd * 2.5);
+    ell(fl, 16, 9, 15, c.hair);
+    circ(0, 0, 11, c.skin, '#2b2b2b', 1.6);
+    ctx.beginPath(); ctx.arc(0, 2.5, 10.5, 0, 6.283); ctx.fillStyle = c.hair; ctx.fill();
+    ctx.strokeStyle = shade(c.hair, -.45); ctx.lineWidth = 1; ctx.stroke();
+    fillRR(-9, -11, 18, 6, 3, '#1d1626');                       // gafas de sol
+    circ(7, -1, 2.6, '#c9a7ff', '#2b2b2b', 1);
+  }
+  function drawShout() {
+    if (!shout || shout.t > 1.9) return;
+    const k = shout.t, pop = k < 0.15 ? 0.5 + k / 0.15 * 0.6 : k < 0.25 ? 1.1 - (k - 0.15) : 1;
+    ctx.save();
+    ctx.font = `21px ${FONT}`;
+    const tw = ctx.measureText(shout.text).width, bw = tw + 64, bh = 64;
+    const x = clamp(player.x, bw / 2 + 10, W - bw / 2 - 10), y = PY - 112;
+    ctx.globalAlpha = clamp((1.9 - k) * 4, 0, 1);
+    ctx.translate(x, y); ctx.scale(pop, pop); ctx.rotate(-0.04);
+    // bocadillo de grito: borde en pico
+    ctx.beginPath();
+    const n = 22;
+    for (let i = 0; i <= n; i++) {
+      const a = i / n * 6.283, r = i % 2 ? 0.86 : 1.06;
+      ctx.lineTo(Math.cos(a) * bw / 2 * r, Math.sin(a) * bh / 2 * r);
+    }
+    ctx.closePath(); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 3.5; ctx.strokeStyle = '#2a0e04'; ctx.lineJoin = 'round'; ctx.stroke();
+    const px = player.x - x;
+    ctx.beginPath(); ctx.moveTo(px * 0.3 - 10, bh / 2 - 6); ctx.lineTo(px * 0.6, bh / 2 + 34); ctx.lineTo(px * 0.3 + 12, bh / 2 - 4); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.fillRect(px * 0.3 - 9, bh / 2 - 10, 20, 8);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#e63b1f'; ctx.fillText(shout.text, 0, 2);
+    ctx.restore();
+  }
+  function drawArcenUI() {
+    if (!onArcen() || state !== 'play') return;
+    // los arcenes se iluminan mientras se puede ir por ellos
+    ctx.save(); ctx.globalAlpha = 0.32 + 0.1 * Math.sin(t * 8); ctx.fillStyle = '#b48cf0';
+    ctx.fillRect(laneX(-1) - LANE / 2 + 6, 0, LANE - 12, H); ctx.fillRect(laneX(NL) - LANE / 2 + 6, 0, LANE - 12, H);
+    ctx.restore();
+    if (abT < 1.3 && (player.lane < 0 || player.lane >= NL) && Math.sin(t * 22) > -0.3) {
+      ctx.save(); ctx.font = `20px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 6; ctx.strokeStyle = '#2a0e04'; ctx.strokeText('¡VUELVE A LA CARRETERA!', W / 2, PY + 92);
+      ctx.fillStyle = '#ffd23f'; ctx.fillText('¡VUELVE A LA CARRETERA!', W / 2, PY + 92);
+      ctx.restore();
+    }
+  }
   function drawPlayer() {
+    if (isMoto()) {
+      ctx.save(); ctx.translate(player.x, PY); ctx.rotate(player.rot * 1.4); ctx.scale(PSCALE * 1.15, PSCALE * 1.15);
+      drawMoto(); ctx.restore();
+      return;
+    }
     ctx.save(); ctx.translate(player.x, PY); ctx.rotate(player.rot); ctx.scale(PSCALE, PSCALE);
     ell(4, 7, 36, 66, 'rgba(0,0,0,.3)');
     for (const [sx, sy] of [[-1, -36], [1, -36], [-1, 38], [1, 38]]) fillRR(sx * 33 - 4.5, sy - 12, 9, 24, 3, '#141414');
@@ -1231,6 +1326,11 @@
     for (const p of parts) {
       const a = clamp(p.life / p.max, 0, 1);
       if (p.k === 'puff') { ctx.globalAlpha = a * 0.45; circ(p.x, p.y, p.r + (1 - a) * 12, '#e8e8e8'); }
+      else if (p.k === 'mirror') {
+        ctx.globalAlpha = Math.min(1, a * 2); ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a);
+        fillRR(-3, -2, 14, 4, 2, '#2b2b2b'); fillRR(8, -9, 16, 18, 6, '#ffffff', '#2b2b2b', 2.5); fillRR(11, -6, 10, 12, 4, '#a8dcef');
+        ctx.restore();
+      }
       else { ctx.globalAlpha = Math.min(1, a * 1.6); circ(p.x, p.y, p.r * (0.4 + a * 0.6), p.c); }
     }
     ctx.globalAlpha = 1;
@@ -1294,6 +1394,7 @@
     for (const c of cars) if (c.kind === 'works') drawTraffic(c);
     for (const c of cars) if (c.kind !== 'works') drawTraffic(c);
     drawWarnings();
+    drawArcenUI();
     drawParts();
     drawPlayer();
     for (const b of booms) {
@@ -1303,6 +1404,7 @@
       ctx.restore();
     }
     drawBoom();
+    if (state === 'play' || state === 'pause') drawShout();
     ctx.restore();
     if (state !== 'menu' && state !== 'select' && state !== 'players') { drawZoneBanner(); drawHUD(); }
   }
