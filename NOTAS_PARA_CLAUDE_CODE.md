@@ -7,7 +7,11 @@ Un descapotable blanco con 5 colegas (Adriana, Berta, Amalia, Borja, Jorge) esqu
 
 ## Estructura del código (todo dentro de `<script>`)
 - **Constantes de carretera**: `NL` (6 carriles), `W = 700` (ancho lógico del lienzo), `LANE`, `ROAD_L/ROAD_R`, `PPM` (px por metro). El alto `H` se adapta a la pantalla (`fit()`), y el coche va en `PY = H - 160`.
-- **Velocidad**: `V0` (inicial) y `accel(v)`. Acelera fuerte al principio, luego más suave, sin tope.
+- **Carril cremallera** (`planZip`): un carril exterior se cierra 110–260 m (objeto `kind: 'closure'`, parado, con cebreado). Se planea ~3 s por delante del tramo que se genera; los coches de ese carril se apartan con `yieldTo`.
+
+**Incorporación** (`planRamp`, `spawnRamp`, `drawRamps`): ramal en el carril −1 o NL (fuera de `blk`, no es tuyo). Sus coches (`c.ramp`) entran por una curva y se incorporan al carril exterior antes del final; en ese carril, el 65 % de los coches se apartan hacia dentro.
+
+**Velocidad**: `V0` (inicial) y `accel(v)`. Acelera fuerte al principio, luego más suave, sin tope.
 - **Personajes**: array `CHARS` (nombre, pelo, piel, descripción y `ability` opcional). Solo Amalia tiene habilidad: "Bizum blindado", 5 s de inmunidad con 25 s de recarga, botón `#abBtn` o tecla ESPACIO. Funciones `useAbility()` y `abUI()`.
 - **Jugadores y ranking**: perfiles con récord. Usa la base de datos de la página de Claude (`window.claude.use('db')`) si está disponible y, si no, `localStorage`. La constante `FIREBASE_URL` permite usar una Realtime Database de Firebase por REST; vacía = desactivado. Funciones: `savePlayer`, `addPlayer`, `removePlayer`, `connectShared`, `renderPlayers`.
 - **Pantallas**: `state` = `menu | players | select | play | pause | crash | over`.
@@ -26,9 +30,13 @@ Inspirado en Crossy Road: el tráfico está vivo y hay que calcular el momento, 
 - `kind: 'works'`: **obras** que cierran un tramo de carril.
 - `clash()` impide que dos coches se pisen mientras están en pantalla.
 
-**Peligros por etapas** (`UNL`, `ramp`, `NEWS`): primero solo coches; luego intermitentes (300 m), averiados (800 m), obras (1200 m), kamikazes (1700 m) y ambulancias (2200 m). Cada uno sube de frecuencia durante 500 m y se queda. Sin cartel: aparecen por sorpresa (el cartel «NUEVO PELIGRO» está programado en `NEWS`/`drawNews` pero desactivado).
+**Peligros por etapas** (`UNL`, `ramp`, `NEWS`): primero solo coches; luego intermitentes (300 m), averiados (800 m), obras (1200 m), kamikazes (1700 m), carril cremallera (2200 m), ambulancias (2700 m) e incorporaciones (3200 m). Cada uno sube de frecuencia durante 500 m y se queda. Sin cartel: aparecen por sorpresa (el cartel «NUEVO PELIGRO» está programado en `NEWS`/`drawNews` pero desactivado).
 
 **Ambulancia** (`planAmbulance`, `yieldTo`): se planea 5,5 s antes, viene por detrás más rápida que tú (aviso 🚑 abajo en su carril). Los coches de su carril se apartan con intermitente y los de alrededor frenan (×0,7); después hay unos segundos con menos tráfico. Se elimina al salir por arriba (si no, la volverías a alcanzar).
+
+**Carril cremallera** (`planZip`): un carril exterior se cierra 110–260 m (objeto `kind: 'closure'`, parado, con cebreado). Se planea ~3 s por delante del tramo que se genera; los coches de ese carril se apartan con `yieldTo`.
+
+**Incorporación** (`planRamp`, `spawnRamp`, `drawRamps`): ramal en el carril −1 o NL (fuera de `blk`, no es tuyo). Sus coches (`c.ramp`) entran por una curva y se incorporan al carril exterior antes del final; en ese carril, el 65 % de los coches se apartan hacia dentro.
 
 **Velocidad**: `accel = 0,27 + 1,65·e^(−(v−V0)/26)` (antes 0,32 + 1,9·e^(−(v−V0)/28)).
 

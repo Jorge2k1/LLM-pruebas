@@ -683,7 +683,11 @@
   const CD = 0.75;                         // lo que tarda un coche en cambiar de carril (s)
   const pos = (c, T) => c.y0 + c.s * (T - c.tm);
   const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
-  const carX = c => c.to < 0 ? laneX(c.lane) : laneX(c.lane) + (laneX(c.to) - laneX(c.lane)) * smooth((gt - c.tc) / c.cd);
+  const carX = c => {
+    let x = c.to < 0 ? laneX(c.lane) : laneX(c.lane) + (laneX(c.to) - laneX(c.lane)) * smooth((gt - c.tc) / c.cd);
+    if (c.ramp) { const y = pos(c, gt); if (y < c.ramp.M1) x += (c.ramp.side ? 1 : -1) * Math.min(140, (c.ramp.M1 - y) * PPM * 0.55); }   // entra por la curva del ramal
+    return x;
+  };
   const lanesOf = c => c.to < 0 ? [c.lane] : [c.lane, c.to];
   // intervalo de tiempo en que el coche ocupa el carril L. 'wide' = a efectos de chocar con otros coches
   function occ(c, L, wide) {
@@ -727,7 +731,7 @@
   };
   const ZONE_UNLOCK = { fluido: 0, punta: 350, domingo: 300, obras: 1200, kami: 1700, pique: 2400 };
   // Los peligros llegan de uno en uno y se quedan: desde estos metros, y su frecuencia sube durante 500 m
-  const UNL = { lc: 300, broken: 800, works: 1200, kami: 1700, amb: 2200 };
+  const UNL = { lc: 300, broken: 800, works: 1200, kami: 1700, zip: 2200, amb: 2700, ramp: 3200 };
   const ramp = (m, k) => clamp((m - UNL[k]) / 500, 0, 1);
   const NEWS = [
     { m: UNL.lc, title: '¡INTERMITENTES!', sub: 'Hay quien cambia de carril. Mira los intermitentes' },
@@ -763,13 +767,14 @@
   }
 
   // --- generador ---
-  let gt = 0, genT = 0, lanesSt = [], blk = [], prevReach = null, prevK0 = 0, prevC = 0, removedCars = 0, keptCars = 0;
+  let cHist = [], gt = 0, genT = 0, lanesSt = [], blk = [], prevReach = null, prevK0 = 0, prevC = 0, removedCars = 0, keptCars = 0;
   const free = (l, k) => !blk[l][k];
   function markCar(c, d) {
     for (const L of lanesOf(c)) {
       const o = occ(c, L, false); if (!o) continue;
       const a = Math.max(c.fa, o[0]), b = Math.min(c.fb, o[1]);
       if (a > b) continue;
+      if (L < 0 || L >= NL) continue;   // el carril de incorporación no es tuyo
       const row = blk[L];
       for (let k = Math.max(0, Math.floor(a / DT)), k1 = Math.ceil(b / DT); k <= k1; k++) row[k] = (row[k] || 0) + d;
     }
@@ -792,10 +797,12 @@
     st.until = T + (zp.wild ? 2 : 3.5) + Math.random() * (zp.wild ? 3 : 6);
   }
   // Un coche del carril de la ambulancia se aparta: pone el intermitente y se cambia antes de que lo alcance
-  function yieldTo(c) {
-    const need = (c.lenM + amb.lenM) / 2 + GAPMIN + 2, rel = amb.s - c.s;
-    if (rel <= 0) return false;
-    const T = c.tm, th = T + (-need - (pos(amb, T) - pos(c, T))) / rel;   // cuándo lo alcanzaría
+  // Un coche se aparta de algo que le cierra el carril (ambulancia por detrás o carril que se acaba delante):
+  // pone el intermitente y se cambia antes de llegar
+  function yieldTo(c, ob) {
+    const need = (c.lenM + ob.lenM) / 2 + GAPMIN + 2, T = c.tm, d0 = pos(ob, T) - pos(c, T), rel = ob.s - c.s, sg = d0 < 0 ? -1 : 1;
+    if (rel * sg >= 0) return false;
+    const th = T + (sg * need - d0) / rel;   // cuándo se lo comería
     const dirs = [c.lane - 1, c.lane + 1].filter(n => n >= 0 && n < NL);
     for (const to of dirs.sort(() => Math.random() - 0.5)) {
       c.to = to; c.tc = th - c.cd - 0.5 - Math.random() * 0.8;
@@ -817,6 +824,49 @@
       cars.push(a); markCar(a, 1); amb = a;
       nextAmbT = tm + 18 + Math.random() * 16 - 10 * ramp(Pat(T0), 'amb') * difAt(Pat(T0));
       return;
+    }
+  }
+  // Carril cremallera: un carril exterior se cierra durante un tramo y sus coches se meten en el de al lado
+  let zip = null, nextZipT = 0;
+  function planZip(T0) {
+    if (zip && zip.tg > T0 - 3) return;
+    zip = null;
+    if (T0 < nextZipT || ramp(Pat(T0), 'zip') <= 0) return;
+    const L = 110 + Math.random() * 150, tm = T0 + 3 + (L / 2 + 8) / Vat(T0 + 3);
+    for (const E of (Math.random() < 0.5 ? [0, NL - 1] : [NL - 1, 0])) {
+      const z = makeCar(E, tm, 'closure', 0, 'closure', L);
+      z.w = LANE - 6;
+      if (cars.some(o => !o.dead && o.tg > z.te - 1 && lanesOf(o).includes(E) && clash(z, o))) continue;
+      cars.push(z); markCar(z, 1); zip = z;
+      nextZipT = tm + 20 + Math.random() * 20;
+      return;
+    }
+  }
+  // Carril de incorporación: aparece un ramal a un lado; sus coches van en paralelo y se meten en el carril exterior
+  let rampEv = null, nextRampT = 0, ramps = [];
+  function planRamp(T0) {
+    if (rampEv && Pat(T0) < rampEv.M2 + 80) return;
+    rampEv = null;
+    if (T0 < nextRampT || ramp(Pat(T0), 'ramp') <= 0) return;
+    const side = Math.random() < 0.5 ? 0 : 1, M2 = Pat(T0 + 6), Lr = 150 + Math.random() * 100;
+    rampEv = { side, lane: side ? NL : -1, edge: side ? NL - 1 : 0, M1: M2 - Lr, M2, next: T0, sp: (0.25 + 0.15 * Math.random()) * Vat(T0 + 6) };
+    ramps.push(rampEv);
+    nextRampT = T0 + 30 + Math.random() * 20;
+  }
+  function spawnRamp(T0, T1, made) {
+    const R = rampEv;
+    if (!R) return;
+    if (R.next < T0) R.next = T0;
+    for (let guard = 0; guard < 60 && R.next < T1; guard++) {
+      const tm = R.next, m = Pat(tm);
+      if (m < R.M1 - 20) { R.next += 0.1; continue; }
+      if (m > R.M2 + 45) { R.next = 1e9; break; }
+      const c = makeCar(R.lane, tm, 'car', R.sp, pickType(['mini', 'car', 'van']));
+      c.ramp = R; c.to = R.edge;
+      c.tc = c.tm + (R.M2 - 26 - c.lenM / 2 - c.y0) / c.s - c.cd;   // se incorpora antes de que acabe el ramal
+      if (cars.some(o => !o.dead && o.tg > c.te - 1 && lanesOf(o).some(L => L === R.lane || L === R.edge) && clash(c, o))) { R.next += 0.12; continue; }
+      cars.push(c); markCar(c, 1); made.push(c);
+      R.next = tm + 0.3 + Math.random() * 0.8;
     }
   }
   function spawnChunk(T0, T1) {
@@ -843,16 +893,18 @@
           // con la ambulancia cerca, su carril y los de al lado frenan
           const nearAmb = amb && Math.abs(l - amb.lane) <= 1 && tm > amb.tm - 2.5 && tm < amb.tm + 7;
           c = makeCar(l, tm, kind, nearAmb ? st.s * 0.7 : st.s, pickType());
-          const pLC = (0.06 + 0.2 * d) * zp.lc * ramp(m, 'lc');
+          // los del carril exterior se apartan hacia dentro antes de la incorporación
+          const courtesy = rampEv && l === rampEv.edge && m > rampEv.M2 - 60 && m < rampEv.M2 + 90;
+          const pLC = courtesy ? 0.65 : (0.06 + 0.2 * d) * zp.lc * ramp(m, 'lc');
           if (Math.random() < pLC && c.tm - 0.45 > c.te + 1.1) {
-            const dirs = [l - 1, l + 1].filter(n => n >= 0 && n < NL);
+            const dirs = courtesy ? [rampEv.side ? l - 1 : l + 1] : [l - 1, l + 1].filter(n => n >= 0 && n < NL);
             c.to = dirs[Math.random() * dirs.length | 0];
             c.tc = c.te + 1.1 + Math.random() * (c.tm - 0.45 - c.te - 1.1);
           }
         }
         const touches = new Set(lanesOf(c));
         const bad = cars.some(o => !o.dead && o.tg > c.te - 1 && lanesOf(o).some(L => touches.has(L)) && clash(c, o));
-        if (bad && kind === 'car' && amb && c.lane === amb.lane && c.to < 0 && yieldTo(c)) { accept(c); continue; }
+        if (bad && kind === 'car' && c.to < 0 && [amb, zip].some(ob => ob && !ob.dead && ob.lane === l && yieldTo(c, ob))) { accept(c); continue; }
         if (bad) {
           if (c.to >= 0) { c.to = -1; if (!cars.some(o => !o.dead && o.tg > c.te - 1 && lanesOf(o).includes(l) && clash(c, o))) { accept(c); continue; } }
           st.next += 0.12;
@@ -874,6 +926,7 @@
         }
       }
     }
+    spawnRamp(T0, T1, made);
     return made;
   }
   // Búsqueda carril × tiempo. Estados: (paso i, carril l). Puedes quedarte en tu carril o cambiar a uno
@@ -923,7 +976,7 @@
     } else for (let l = 0; l < NL; l++) seeds.push([0, l]);   // al arrancar, cualquier carril vale
     const A0 = backward(k0, k1, c);
     const need = seeds.filter(([i, l]) => A0[i * NL + l]);   // las que tenían futuro antes del tramo nuevo
-    planAmbulance(T0);
+    planAmbulance(T0); planZip(T0); planRamp(T0);
     const made = spawnChunk(T0, T1);
     for (let guard = 0; guard < 400 && made.length; guard++) {
       const A = backward(k0, k1, c);
@@ -939,13 +992,13 @@
     }
     keptCars += made.length;
     const res = forward(k0, k1, c, seeds);
-    prevReach = res.R; prevK0 = k0; prevC = c; genT = T1;
+    prevReach = res.R; prevK0 = k0; prevC = c; genT = T1; cHist.push([k0, c]);
     cars = cars.filter(o => !o.dead);
   }
   function resetTraffic() {
-    kinV = [V0]; kinP = [0]; gt = 0; genT = 0; prevReach = null; prevK0 = 0; prevC = 0; removedCars = 0; keptCars = 0;
+    kinV = [V0]; kinP = [0]; cHist = []; gt = 0; genT = 0; prevReach = null; prevK0 = 0; prevC = 0; removedCars = 0; keptCars = 0;
     blk = LANES.map(() => []);
-    planZones(); zoneIdx = 0; zoneBanner = 0; amb = null; nextAmbT = 0; newsIdx = 0; news = null;
+    planZones(); zoneIdx = 0; zoneBanner = 0; amb = null; nextAmbT = 0; newsIdx = 0; news = null; zip = null; nextZipT = 0; rampEv = null; nextRampT = 0; ramps = [];
     const zp = zoneParams(0);
     lanesSt = LANES.map(() => { const st = { next: 1.6 + Math.random() * 2.2, intent: null, tries: 0 }; newLaneSpeed(st, 0, zp); return st; });
   }
@@ -1163,6 +1216,52 @@
   }
 
   /* ---------- dibujo: coches ---------- */
+  // carril que se cierra: cebreado con la línea en diagonal al principio y al final
+  function drawClosure(c, y) {
+    const hl = c.len / 2, TP = 200, inner = c.lane === 0 ? ROAD_L + LANE : ROAD_R - LANE, outer = c.lane === 0 ? ROAD_L : ROAD_R;
+    if (y + hl < -40 || y - hl > H + 40) return;
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(outer, y + hl); ctx.lineTo(inner, y + hl - TP); ctx.lineTo(inner, y - hl + TP * 0.6); ctx.lineTo(outer, y - hl); ctx.closePath();
+    ctx.fillStyle = '#4a4d55'; ctx.fill();
+    ctx.save(); ctx.clip(); ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 7;
+    const off = (y % 60 + 60) % 60;
+    for (let yy = y - hl - 80 + off; yy < y + hl + 80; yy += 30) { ctx.beginPath(); ctx.moveTo(Math.min(inner, outer) - 10, yy); ctx.lineTo(Math.max(inner, outer) + 10, yy - 60); ctx.stroke(); }
+    ctx.restore();
+    ctx.lineWidth = 5; ctx.strokeStyle = '#fff'; ctx.stroke();
+    // flechas naranjas: «métete en el de al lado»
+    const dir = c.lane === 0 ? 1 : -1;
+    for (let i = 0; i < 3; i++) {
+      const yy = y + hl - 40 - i * 52, xx = (outer + inner) / 2 - dir * 6;
+      ctx.beginPath(); ctx.moveTo(xx - dir * 14, yy + 14); ctx.lineTo(xx + dir * 10, yy - 4); ctx.lineTo(xx - dir * 14, yy - 22);
+      ctx.strokeStyle = '#ff9a1f'; ctx.lineWidth = 7; ctx.lineJoin = 'round'; ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // ramal de incorporación a un lado de la carretera
+  function drawRamps() {
+    ramps = ramps.filter(R => dist < R.M2 + 250);
+    for (const R of ramps) {
+      const yT = PY - (R.M2 - dist) * PPM, yB = PY - (R.M1 - dist) * PPM, TP = 240;
+      if (yT > H + 50 || yB + 400 < 0) continue;
+      ctx.save();
+      if (R.side) { ctx.translate(W, 0); ctx.scale(-1, 1); }   // el derecho es el izquierdo en espejo
+      const xo = ROAD_L - LANE + 2, xi = ROAD_L;
+      ctx.fillStyle = '#3b3e47';
+      ctx.beginPath(); ctx.moveTo(xi, yT); ctx.lineTo(xo, yT + TP); ctx.lineTo(xo, yB); ctx.lineTo(xi, yB); ctx.closePath(); ctx.fill();
+      // curva de entrada desde fuera
+      ctx.strokeStyle = '#3b3e47'; ctx.lineWidth = LANE - 4; ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.moveTo((xo + xi) / 2, yB - 2); ctx.quadraticCurveTo((xo + xi) / 2, yB + 160, -80, yB + 330); ctx.stroke();
+      // bordes: línea continua que separa y discontinua al final, donde se puede entrar
+      ctx.fillStyle = '#f2f2f2';
+      ctx.beginPath(); ctx.moveTo(xo + 4, yT + TP); ctx.lineTo(xi + 4, yT); ctx.lineTo(xi + 8, yT); ctx.lineTo(xo + 8, yT + TP); ctx.fill();
+      ctx.fillRect(xo + 4, yT + TP, 4, yB - yT - TP);
+      const yDash = yT + TP + 320;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(xi - 2, yDash, 5, yB - yDash);
+      for (let yy = yT; yy < yDash; yy += 50) ctx.fillRect(xi - 2, yy, 5, 26);
+      ctx.restore();
+    }
+  }
   function drawWorks(c, x, y) {
     const L = c.len, hl = L / 2, hw = LANE / 2 - 8;
     if (y + hl < -40 || y - hl > H + 40) return;
@@ -1210,6 +1309,7 @@
   function drawTraffic(c) {
     const x = carX(c), y = carY(c);
     if (c.kind === 'works') { drawWorks(c, x, y); return; }
+    if (c.kind === 'closure') { drawClosure(c, y); return; }
     if (c.kind === 'amb') { drawAmb(c, x, y); return; }
     if (y < -150 || y > H + 150) return;
     const w = c.w, L = c.len, hl = L / 2, hw = w / 2;
@@ -1487,9 +1587,10 @@
     const mMin = dist - (H + 160 - PY) / PPM, mMax = dist + (PY + 200) / PPM;
     drawDecor(mMin, mMax);
     drawRoad();
+    drawRamps();
     drawSigns(mMin, mMax);
-    for (const c of cars) if (c.kind === 'works') drawTraffic(c);
-    for (const c of cars) if (c.kind !== 'works') drawTraffic(c);
+    for (const c of cars) if (c.kind === 'works' || c.kind === 'closure') drawTraffic(c);
+    for (const c of cars) if (c.kind !== 'works' && c.kind !== 'closure') drawTraffic(c);
     drawWarnings();
     drawArcenUI();
     if (state === 'play' && abT > 0 && curAb().kind === 'vapor') {   // neblina de vapor del IQOS
