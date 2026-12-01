@@ -2,7 +2,7 @@
 // Guarda los jugadores en una base de datos Redis de Upstash (Vercel → Storage → Upstash Redis).
 // GET  /api/ranking          → { id: { name, best, char, games, t }, ... }
 // PUT  /api/ranking?id=p_xxx → guarda un jugador. Nunca baja un récord ni el número de partidas.
-// No se permite borrar desde el juego: así nadie puede quitar a otro del ranking.
+// No se puede borrar desde el juego; solo con la clave de administración (FRITO_ADMIN_KEY).
 
 const URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -59,6 +59,12 @@ module.exports = async (req, res) => {
       };
       await redis(['HSET', KEY, id, JSON.stringify(doc)]);
       res.status(200).json(doc);
+      return;
+    }
+    if (req.method === 'DELETE') {   // solo administración: cabecera x-admin-key = variable FRITO_ADMIN_KEY de Vercel
+      const key = process.env.FRITO_ADMIN_KEY, id = String((req.query && req.query.id) || '');
+      if (!key || req.headers['x-admin-key'] !== key) { res.status(403).json({ error: 'no' }); return; }
+      res.status(200).json({ borrados: await redis(['HDEL', KEY, id]) });
       return;
     }
     res.setHeader('Allow', 'GET, PUT');
