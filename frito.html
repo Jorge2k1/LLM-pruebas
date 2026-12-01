@@ -217,7 +217,7 @@
   const FONT = '"Titan One","Arial Black",Impact,sans-serif';
   const V0 = 38;   // velocidad inicial (≈ 91 km/h en el marcador)
   // aceleración: fuerte al principio y cada vez más suave, pero nunca para (sin velocidad máxima)
-  const accel = sp => 0.32 + 1.9 * Math.exp(-(sp - V0) / 28);
+  const accel = sp => 0.27 + 1.65 * Math.exp(-(sp - V0) / 26);   // algo más suave que antes (0,32 + 1,9·…)
   const PSCALE = 0.78;   // tamaño del descapotable (1 = original)
   const CAR_COLORS = ['#e63946', '#2a9d8f', '#f4a261', '#457b9d', '#8d5fd3', '#f1c40f', '#2ecc71', '#e76f51', '#35545e', '#ff7aa8'];
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -690,9 +690,11 @@
     return null;
   }
   // instante en que el coche va x metros por delante de ti (x < 0: por detrás). pos − P siempre decrece.
+  // (la ambulancia va más rápida que tú: en su caso pos − P crece)
   function whenAhead(c, x) {
+    const up = c.s > Vat(c.tm);
     let lo = c.tm - 40, hi = c.tm + 40;
-    for (let i = 0; i < 36; i++) { const m = (lo + hi) / 2; if (pos(c, m) - Pat(m) > x) lo = m; else hi = m; }
+    for (let i = 0; i < 36; i++) { const m = (lo + hi) / 2; if ((pos(c, m) - Pat(m) > x) !== up) lo = m; else hi = m; }
     return (lo + hi) / 2;
   }
   // ¿se pisan dos coches mientras están en pantalla?
@@ -720,18 +722,29 @@
     obras:   { name: 'OBRAS', sub: 'Disculpen las molestias (o no)', dens: 1.05, tight: 1.3, lc: 1.6, kami: 0, broken: 2, works: 1, slow: [0.12, 0.45] },
     pique:   { name: 'PIQUE DE TUNEADOS', sub: 'Cada carril va a su bola', dens: 1.1, tight: 1, lc: 1.5, kami: 0.3, broken: 0.5, works: 0, slow: [0.03, 0.62], wild: true },
   };
-  const ZONE_UNLOCK = { fluido: 0, punta: 250, domingo: 250, obras: 550, kami: 850, pique: 1300 };
+  const ZONE_UNLOCK = { fluido: 0, punta: 350, domingo: 300, obras: 1000, kami: 1500, pique: 2400 };
+  // Los peligros llegan de uno en uno y se quedan: desde estos metros, y su frecuencia sube durante 500 m
+  const UNL = { lc: 300, broken: 650, works: 1000, kami: 1500, amb: 2000 };
+  const ramp = (m, k) => clamp((m - UNL[k]) / 500, 0, 1);
+  const NEWS = [
+    { m: UNL.lc, title: '¡INTERMITENTES!', sub: 'Hay quien cambia de carril. Mira los intermitentes' },
+    { m: UNL.broken, title: '¡AVERIADOS!', sub: 'Coches parados con los warnings puestos' },
+    { m: UNL.works, title: '¡OBRAS!', sub: 'Llegan los carriles cortados' },
+    { m: UNL.kami, title: '¡KAMIKAZES!', sub: 'Si se pone rojo arriba, viene uno de cara' },
+    { m: UNL.amb, title: '¡AMBULANCIAS!', sub: 'Cuando suene la sirena, apártate' },
+  ];
+  let newsIdx = 0, news = null;
   let zones = [], zoneIdx = 0, zoneBanner = 0;
   function planZones() {
     zones = [{ start: 0, id: 'fluido', mix: null }];
     let d = 380 + Math.random() * 120;
     while (d < 60000) {
       const prev = zones[zones.length - 1].id;
-      const opts = Object.keys(ZONES).filter(z => ZONE_UNLOCK[z] <= d && z !== prev && (z !== 'fluido' || d < 2500));
+      const opts = Object.keys(ZONES).filter(z => ZONE_UNLOCK[z] <= d && z !== prev && (z !== 'fluido' || d < 3000));
       const id = opts[Math.random() * opts.length | 0];
       // más adelante las zonas se mezclan: una zona "principal" con los peligros de otra a medio gas
       const mixOpts = Object.keys(ZONES).filter(z => z !== id && z !== 'fluido' && ZONE_UNLOCK[z] <= d);
-      const mix = d > 2200 && Math.random() < clamp((d - 2200) / 3000, 0.25, 0.85) && mixOpts.length ? mixOpts[Math.random() * mixOpts.length | 0] : null;
+      const mix = d > 3000 && Math.random() < clamp((d - 3000) / 3000, 0.25, 0.85) && mixOpts.length ? mixOpts[Math.random() * mixOpts.length | 0] : null;
       zones.push({ start: d, id, mix });
       d += 420 + Math.random() * 260;
     }
@@ -763,9 +776,10 @@
     const dims = typeDims[type] || [60, lenM * PPM];
     const c = { lane: l, to: -1, tc: 0, cd: CD, tm, s, y0: Pat(tm), kind, type, w: dims[0], len: dims[1], lenM: dims[1] / PPM,
       color: CAR_COLORS[Math.random() * CAR_COLORS.length | 0], seed: Math.random() * 10 };
-    c.te = whenAhead(c, APPEAR() + c.lenM / 2); c.tg = whenAhead(c, -GONE() - c.lenM / 2);
-    const thr = c.lenM / 2 + PHALF + MARGIN;
-    c.fa = whenAhead(c, thr); c.fb = whenAhead(c, -thr);
+    const e1 = whenAhead(c, APPEAR() + c.lenM / 2), e2 = whenAhead(c, -GONE() - c.lenM / 2);
+    c.te = Math.min(e1, e2); c.tg = Math.max(e1, e2);
+    const thr = c.lenM / 2 + PHALF + MARGIN, f1 = whenAhead(c, thr), f2 = whenAhead(c, -thr);
+    c.fa = Math.min(f1, f2); c.fb = Math.max(f1, f2);
     return c;
   }
   function newLaneSpeed(st, T, zp) {
@@ -773,6 +787,34 @@
     st.f = a + Math.random() * (b - a);
     st.s = st.f * Vat(T);
     st.until = T + (zp.wild ? 2 : 3.5) + Math.random() * (zp.wild ? 3 : 6);
+  }
+  // Un coche del carril de la ambulancia se aparta: pone el intermitente y se cambia antes de que lo alcance
+  function yieldTo(c) {
+    const need = (c.lenM + amb.lenM) / 2 + GAPMIN + 2, rel = amb.s - c.s;
+    if (rel <= 0) return false;
+    const T = c.tm, th = T + (-need - (pos(amb, T) - pos(c, T))) / rel;   // cuándo lo alcanzaría
+    const dirs = [c.lane - 1, c.lane + 1].filter(n => n >= 0 && n < NL);
+    for (const to of dirs.sort(() => Math.random() - 0.5)) {
+      c.to = to; c.tc = th - c.cd - 0.5 - Math.random() * 0.8;
+      if (!cars.some(o => !o.dead && o.tg > c.te - 1 && lanesOf(o).some(L => L === c.lane || L === to) && clash(c, o))) return true;
+    }
+    c.to = -1; return false;
+  }
+  // Ambulancia: viene por detrás, más rápida que tú. Se planea unos segundos antes para que su carril se vacíe.
+  let amb = null, nextAmbT = 0;
+  function planAmbulance(T0) {
+    if (amb && amb.tg > T0 - 5) return;
+    amb = null;
+    if (T0 < nextAmbT || ramp(Pat(T0), 'amb') <= 0) return;
+    const tm = T0 + 5.5;
+    for (const L of LANES.slice().sort(() => Math.random() - 0.5)) {
+      const a = makeCar(L, tm, 'amb', Vat(tm) + 22, 'van');
+      a.color = '#ffffff';
+      if (cars.some(o => !o.dead && o.tg > a.te - 1 && lanesOf(o).includes(L) && clash(a, o))) continue;
+      cars.push(a); markCar(a, 1); amb = a;
+      nextAmbT = tm + 18 + Math.random() * 16 - 10 * ramp(Pat(T0), 'amb') * difAt(Pat(T0));
+      return;
+    }
   }
   function spawnChunk(T0, T1) {
     const made = [];
@@ -784,9 +826,9 @@
         let kind = st.intent;
         if (!kind) {
           const r = Math.random();
-          const pK = m > 600 ? (0.015 + 0.035 * d) * (zp.kami ? 1 + 9 * zp.kami : 1) : 0;
-          const pB = (0.008 + 0.02 * d) * zp.broken;
-          const pW = zp.works ? 0.05 + 0.05 * d : 0;
+          const pK = (0.015 + 0.035 * d) * (zp.kami ? 1 + 9 * zp.kami : 1) * ramp(m, 'kami');
+          const pB = (0.008 + 0.02 * d) * zp.broken * ramp(m, 'broken');
+          const pW = zp.works ? (0.05 + 0.05 * d) * ramp(m, 'works') : 0;
           kind = r < pK ? 'kami' : r < pK + pB ? 'broken' : r < pK + pB + pW ? 'works' : 'car';
           if (kind !== 'car') { st.intent = kind; st.tries = 0; }
         }
@@ -795,8 +837,10 @@
         else if (kind === 'broken') c = makeCar(l, tm, kind, 0, pickType(['car', 'van', 'truck']));
         else if (kind === 'works') c = makeCar(l, tm, kind, 0, 'works', 16 + Math.random() * (14 + 26 * d));
         else {
-          c = makeCar(l, tm, kind, st.s, pickType());
-          const pLC = (0.06 + 0.2 * d) * zp.lc * clamp((m - 120) / 300, 0, 1);
+          // con la ambulancia cerca, su carril y los de al lado frenan
+          const nearAmb = amb && Math.abs(l - amb.lane) <= 1 && tm > amb.tm - 2.5 && tm < amb.tm + 7;
+          c = makeCar(l, tm, kind, nearAmb ? st.s * 0.7 : st.s, pickType());
+          const pLC = (0.06 + 0.2 * d) * zp.lc * ramp(m, 'lc');
           if (Math.random() < pLC && c.tm - 0.45 > c.te + 1.1) {
             const dirs = [l - 1, l + 1].filter(n => n >= 0 && n < NL);
             c.to = dirs[Math.random() * dirs.length | 0];
@@ -805,6 +849,7 @@
         }
         const touches = new Set(lanesOf(c));
         const bad = cars.some(o => !o.dead && o.tg > c.te - 1 && lanesOf(o).some(L => touches.has(L)) && clash(c, o));
+        if (bad && kind === 'car' && amb && c.lane === amb.lane && c.to < 0 && yieldTo(c)) { accept(c); continue; }
         if (bad) {
           if (c.to >= 0) { c.to = -1; if (!cars.some(o => !o.dead && o.tg > c.te - 1 && lanesOf(o).includes(l) && clash(c, o))) { accept(c); continue; } }
           st.next += 0.12;
@@ -821,7 +866,8 @@
             : (0.14 + 0.2 * (1 - d)) + -Math.log(1 - Math.random() * 0.999) * (1.15 - 0.8 * d) / zp.dens;
           const front = (6 + PHALF + MARGIN) / Math.max(5, vt - st.s);
           const intro = 1 + 1.3 * clamp(1 - m / 450, 0, 1);   // los primeros metros, más suaves
-          st.next = Math.max(c.fb, c.tm) + Math.min(gap * intro, 5) + front + (kind === 'kami' || kind === 'works' ? 0.4 : 0);
+          const calm = amb && tm > amb.tm + 0.5 && tm < amb.tm + 4.5 ? 1.9 : 1;   // tras la ambulancia, respiro
+          st.next = Math.max(c.fb, c.tm) + Math.min(gap * intro * calm, 5) + front + (kind === 'kami' || kind === 'works' ? 0.4 : 0);
         }
       }
     }
@@ -874,6 +920,7 @@
     } else for (let l = 0; l < NL; l++) seeds.push([0, l]);   // al arrancar, cualquier carril vale
     const A0 = backward(k0, k1, c);
     const need = seeds.filter(([i, l]) => A0[i * NL + l]);   // las que tenían futuro antes del tramo nuevo
+    planAmbulance(T0);
     const made = spawnChunk(T0, T1);
     for (let guard = 0; guard < 400 && made.length; guard++) {
       const A = backward(k0, k1, c);
@@ -895,13 +942,14 @@
   function resetTraffic() {
     kinV = [V0]; kinP = [0]; gt = 0; genT = 0; prevReach = null; prevK0 = 0; prevC = 0; removedCars = 0; keptCars = 0;
     blk = LANES.map(() => []);
-    planZones(); zoneIdx = 0; zoneBanner = 0;
+    planZones(); zoneIdx = 0; zoneBanner = 0; amb = null; nextAmbT = 0; newsIdx = 0; news = null;
     const zp = zoneParams(0);
     lanesSt = LANES.map(() => { const st = { next: 1.6 + Math.random() * 2.2, intent: null, tries: 0 }; newLaneSpeed(st, 0, zp); return st; });
   }
   function spawnTraffic() {
     while (genT < gt + LEAD) genChunk();
     if (zoneIdx + 1 < zones.length && dist >= zones[zoneIdx + 1].start) { zoneIdx++; zoneBanner = 2.8; }
+    if (newsIdx < NEWS.length && dist >= NEWS[newsIdx].m) { news = { n: NEWS[newsIdx++], t: 3 }; }
   }
   const carY = c => PY - (pos(c, gt) - dist) * PPM;
   reset();
@@ -954,6 +1002,7 @@
       gt += dt; v = Vat(gt); dist = Pat(gt);
       spawnTraffic();
       if (zoneBanner > 0) zoneBanner -= dt;
+      if (news) { news.t -= dt; if (news.t <= 0) news = null; }
       if (shout) shout.t += dt;
       const tx = laneX(player.lane);
       player.rot = clamp((tx - player.x) * 0.006, -0.25, 0.25);
@@ -989,7 +1038,7 @@
       player.x += crash.dir * dt * 70 * Math.max(0, 1 - crashT);
       if (crashT > 1.15) showOver();
     }
-    if (state === 'play' || state === 'crash') cars = cars.filter(c => !c.dead && (c.tg > gt - 0.5 || carY(c) < H + 220));
+    if (state === 'play' || state === 'crash') cars = cars.filter(c => { if (c.dead) return false; const y = carY(c); return c.tg > gt - 0.5 || (y < H + 220 && y > -260); });
     for (const b of booms) b.t += dt;
     booms = booms.filter(b => b.t < 0.6);
     shake = Math.max(0, shake - dt * 40);
@@ -1133,9 +1182,27 @@
     }
     ctx.restore();
   }
+  function drawAmb(c, x, y) {
+    if (y < -150 || y > H + 150) return;
+    const w = c.w, L = c.len, hl = L / 2, hw = w / 2, on = Math.sin(t * 22) > 0;
+    ctx.save(); ctx.translate(x, y);
+    ell(4, 6, hw + 4, hl + 3, 'rgba(0,0,0,.28)');
+    for (const wy of [-hl + 22, hl - 22]) { fillRR(-hw - 3, wy - 11, 6, 22, 3, '#141414'); fillRR(hw - 3, wy - 11, 6, 22, 3, '#141414'); }
+    fillRR(-hw, -hl, w, L, 12, '#ffffff', '#2b2b2b', 3);
+    ctx.fillStyle = '#e63b1f'; ctx.fillRect(-hw + 3, -6, w - 6, 9);
+    fillRR(-hw + 5, -hl + 14, w - 10, 16, 5, '#a8dcef', '#2b2b2b', 2);
+    ctx.fillStyle = '#e63b1f'; ctx.fillRect(-4, 18, 8, 26); ctx.fillRect(-13, 27, 26, 8);
+    // luces de emergencia
+    fillRR(-hw + 6, -hl + 34, 16, 8, 3, on ? '#2a6bff' : '#123a8a', '#2b2b2b', 1.5);
+    fillRR(hw - 22, -hl + 34, 16, 8, 3, on ? '#7a1a12' : '#ff3d2e', '#2b2b2b', 1.5);
+    ctx.globalAlpha = 0.35; circ(on ? -hw + 14 : hw - 14, -hl + 38, 26, on ? '#5b8cff' : '#ff5a4a'); ctx.globalAlpha = 1;
+    ctx.fillStyle = '#ffe27a'; ctx.fillRect(-hw + 5, -hl + 3, 10, 4); ctx.fillRect(hw - 15, -hl + 3, 10, 4);
+    ctx.restore();
+  }
   function drawTraffic(c) {
     const x = carX(c), y = carY(c);
     if (c.kind === 'works') { drawWorks(c, x, y); return; }
+    if (c.kind === 'amb') { drawAmb(c, x, y); return; }
     if (y < -150 || y > H + 150) return;
     const w = c.w, L = c.len, hl = L / 2, hw = w / 2;
     ctx.save(); ctx.translate(x, y);
@@ -1185,6 +1252,15 @@
   // aviso arriba del carril por el que va a entrar un kamikaze (como el semáforo del tren en Crossy Road)
   function drawWarnings() {
     for (const c of cars) {
+      if (c.kind === 'amb' && !c.dead && gt > c.te - 2.6 && gt < c.te + 0.6) {
+        const x = laneX(c.lane), on = Math.sin(t * 18) > 0;
+        const g = ctx.createLinearGradient(0, H, 0, H - 360); g.addColorStop(0, on ? 'rgba(40,110,255,.55)' : 'rgba(255,40,30,.5)'); g.addColorStop(1, 'rgba(40,110,255,0)');
+        ctx.fillStyle = g; ctx.fillRect(x - LANE / 2 + 3, H - 360, LANE - 6, 360);
+        const y = c.lane >= NL - 1 ? PY - 150 : PY + 70;
+        fillRR(x - 40, y - 26, 80, 52, 14, on ? '#2a6bff' : '#e63b1f', '#2a0e04', 3);
+        ctx.font = `26px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🚑', x, y - 2);
+        ctx.font = `12px ${FONT}`; ctx.lineWidth = 4; ctx.strokeStyle = '#2a0e04'; ctx.strokeText('¡AMBULANCIA!', x, y + 38); ctx.fillStyle = '#fff'; ctx.fillText('¡AMBULANCIA!', x, y + 38);
+      }
       if (c.kind !== 'kami' || c.dead || gt < c.te - 1.6 || gt > c.te + 0.5) continue;
       if (Math.sin(t * 20) < -0.2) continue;
       const x = laneX(c.lane);
@@ -1196,6 +1272,18 @@
       ctx.font = `28px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#2a0e04'; ctx.fillText('!', x, ty + 31);
       ctx.font = `12px ${FONT}`; ctx.lineWidth = 4; ctx.strokeStyle = '#2a0e04'; ctx.strokeText('¡CONTRAMANO!', x, ty + 64); ctx.fillStyle = '#fff'; ctx.fillText('¡CONTRAMANO!', x, ty + 64);
     }
+  }
+  function drawNews() {
+    if (!news || state !== 'play') return;
+    const k = 3 - news.t, y = H * 0.44, sc = 1 + Math.max(0, 0.2 - k) * 2;
+    ctx.save(); ctx.globalAlpha = clamp(Math.min(k * 5, news.t * 2), 0, 1); ctx.translate(W / 2, y); ctx.scale(sc, sc); ctx.rotate(-0.03);
+    ctx.font = `30px ${FONT}`; const tw = Math.max(ctx.measureText(news.n.title).width, 300);
+    fillRR(-tw / 2 - 30, -40, tw + 60, 90, 18, '#ffd23f', '#2a0e04', 4);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `12px ${FONT}`; ctx.fillStyle = '#7a2a20'; ctx.fillText('NUEVO PELIGRO', 0, -24);
+    ctx.font = `30px ${FONT}`; ctx.fillStyle = '#2a0e04'; ctx.fillText(news.n.title, 0, 2);
+    fitFont(news.n.sub, tw + 30, 15, 'bold'); ctx.fillStyle = '#2a0e04'; ctx.fillText(news.n.sub, 0, 30);
+    ctx.restore();
   }
   function drawZoneBanner() {
     if (zoneBanner <= 0 || state !== 'play') return;
@@ -1406,7 +1494,7 @@
     drawBoom();
     if (state === 'play' || state === 'pause') drawShout();
     ctx.restore();
-    if (state !== 'menu' && state !== 'select' && state !== 'players') { drawZoneBanner(); drawHUD(); }
+    if (state !== 'menu' && state !== 'select' && state !== 'players') { if (!news) drawZoneBanner(); drawNews(); drawHUD(); }
   }
 
   const abBtn = $('abBtn');

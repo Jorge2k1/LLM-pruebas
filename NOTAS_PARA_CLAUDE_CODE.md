@@ -26,6 +26,12 @@ Inspirado en Crossy Road: el tráfico está vivo y hay que calcular el momento, 
 - `kind: 'works'`: **obras** que cierran un tramo de carril.
 - `clash()` impide que dos coches se pisen mientras están en pantalla.
 
+**Peligros por etapas** (`UNL`, `ramp`, `NEWS`): primero solo coches; luego intermitentes (300 m), averiados (650 m), obras (1000 m), kamikazes (1500 m) y ambulancias (2000 m). Cada uno sube de frecuencia durante 500 m y se queda. Al aparecer sale el cartel «NUEVO PELIGRO».
+
+**Ambulancia** (`planAmbulance`, `yieldTo`): se planea 5,5 s antes, viene por detrás más rápida que tú (aviso 🚑 abajo en su carril). Los coches de su carril se apartan con intermitente y los de alrededor frenan (×0,7); después hay unos segundos con menos tráfico. Se elimina al salir por arriba (si no, la volverías a alcanzar).
+
+**Velocidad**: `accel = 0,27 + 1,65·e^(−(v−V0)/26)` (antes 0,32 + 1,9·e^(−(v−V0)/28)).
+
 **Zonas** (`ZONES`, `planZones`), como los biomas de Crossy Road, cada 420–680 m y con cartel al entrar: Tráfico fluido, Hora punta, Domingueros, ¡Kamikazes!, Obras y Pique de tuneados. Se desbloquean por distancia (`ZONE_UNLOCK`). A partir de 2,2 km se mezclan dos zonas.
 
 **Salida garantizada** (`genChunk`): se genera por tramos de 1 s de "tu" tiempo, con 13 s de antelación (`LEAD`). `blk[carril][paso]` marca cuándo cada carril está ocupado a tu altura (pasos de `DT = 0,02 s`). La búsqueda carril × tiempo (`forward` / `backward`) permite quedarse o cambiar a un carril vecino. Cambiar exige los dos carriles libres durante `c` pasos (0,24 s → 0,16 s según la dificultad). Regla: toda posición alcanzable al principio del tramo que tenía futuro debe seguir teniéndolo con los coches nuevos. Si no, se quitan coches nuevos cerca de donde se corta el camino. Así los callejones sin salida son cortos y se ven en pantalla.
