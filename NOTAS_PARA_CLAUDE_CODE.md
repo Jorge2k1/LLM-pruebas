@@ -26,7 +26,7 @@ Inspirado en Crossy Road: el tráfico está vivo y hay que calcular el momento, 
 - `kind: 'works'`: **obras** que cierran un tramo de carril.
 - `clash()` impide que dos coches se pisen mientras están en pantalla.
 
-**Peligros por etapas** (`UNL`, `ramp`, `NEWS`): primero solo coches; luego intermitentes (300 m), averiados (650 m), obras (1000 m), kamikazes (1500 m) y ambulancias (2000 m). Cada uno sube de frecuencia durante 500 m y se queda. Al aparecer sale el cartel «NUEVO PELIGRO».
+**Peligros por etapas** (`UNL`, `ramp`, `NEWS`): primero solo coches; luego intermitentes (300 m), averiados (800 m), obras (1200 m), kamikazes (1700 m) y ambulancias (2200 m). Cada uno sube de frecuencia durante 500 m y se queda. Sin cartel: aparecen por sorpresa (el cartel «NUEVO PELIGRO» está programado en `NEWS`/`drawNews` pero desactivado).
 
 **Ambulancia** (`planAmbulance`, `yieldTo`): se planea 5,5 s antes, viene por detrás más rápida que tú (aviso 🚑 abajo en su carril). Los coches de su carril se apartan con intermitente y los de alrededor frenan (×0,7); después hay unos segundos con menos tráfico. Se elimina al salir por arriba (si no, la volverías a alcanzar).
 

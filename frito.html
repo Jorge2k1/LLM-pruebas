@@ -725,9 +725,9 @@
     obras:   { name: 'OBRAS', sub: 'Disculpen las molestias (o no)', dens: 1.05, tight: 1.3, lc: 1.6, kami: 0, broken: 2, works: 1, slow: [0.12, 0.45] },
     pique:   { name: 'PIQUE DE TUNEADOS', sub: 'Cada carril va a su bola', dens: 1.1, tight: 1, lc: 1.5, kami: 0.3, broken: 0.5, works: 0, slow: [0.03, 0.62], wild: true },
   };
-  const ZONE_UNLOCK = { fluido: 0, punta: 350, domingo: 300, obras: 1000, kami: 1500, pique: 2400 };
+  const ZONE_UNLOCK = { fluido: 0, punta: 350, domingo: 300, obras: 1200, kami: 1700, pique: 2400 };
   // Los peligros llegan de uno en uno y se quedan: desde estos metros, y su frecuencia sube durante 500 m
-  const UNL = { lc: 300, broken: 650, works: 1000, kami: 1500, amb: 2000 };
+  const UNL = { lc: 300, broken: 800, works: 1200, kami: 1700, amb: 2200 };
   const ramp = (m, k) => clamp((m - UNL[k]) / 500, 0, 1);
   const NEWS = [
     { m: UNL.lc, title: '¡INTERMITENTES!', sub: 'Hay quien cambia de carril. Mira los intermitentes' },
@@ -952,7 +952,6 @@
   function spawnTraffic() {
     while (genT < gt + LEAD) genChunk();
     if (zoneIdx + 1 < zones.length && dist >= zones[zoneIdx + 1].start) { zoneIdx++; zoneBanner = 2.8; }
-    if (newsIdx < NEWS.length && dist >= NEWS[newsIdx].m) { news = { n: NEWS[newsIdx++], t: 3 }; }
   }
   const carY = c => PY - (pos(c, gt) - dist) * PPM;
   reset();
