@@ -225,9 +225,9 @@
 
   const CHARS = [
     { name: 'Adriana', girl: true, hair: '#7a4520', skin: '#fbd3b0', role: 'Frita crujiente',
-      desc: 'Pide agua del grifo en la terraza y lo llama «detox». Eso sí, el Haikos de sandía no lo suelta ni para dormir.',
-      ability: { kind: 'vapor', name: 'Caladita de Haikos', icon: '💨', dur: 3.5, cd: 26, shout: '¡UNA CALADITA Y A FLIPAR!',
-        desc: 'Le pega una calada al Haikos y todo va a cámara lenta durante 3,5 s (el tráfico, no el récord). Se recarga en 26 s.' } },
+      desc: 'Pide agua del grifo en la terraza y lo llama «detox». Eso sí, el IQOS no lo suelta ni para dormir.',
+      ability: { kind: 'vapor', name: 'Caladita de IQOS', icon: '💨', dur: 3.5, cd: 26, shout: '¡UNA CALADITA Y A FLIPAR!',
+        desc: 'Le pega una calada al IQOS y todo va a cámara lenta durante 3,5 s (el tráfico, no el récord). Se recarga en 26 s.' } },
     { name: 'Berta', girl: true, hair: '#c0392b', skin: '#f1c27d', role: 'Frita a 180 °C', moto: true,
       desc: 'Lleva tres meses «a punto de cobrar». Como no le llega para el coche, va en su moto lila, que tampoco ha terminado de pagar.',
       ability: { kind: 'arcen', name: 'Por el arcén', icon: '🏍️', dur: 4, cd: 22, shout: '¡¡APARTA, LILA!!',
@@ -1493,7 +1493,7 @@
     for (const c of cars) if (c.kind !== 'works') drawTraffic(c);
     drawWarnings();
     drawArcenUI();
-    if (state === 'play' && abT > 0 && curAb().kind === 'vapor') {   // neblina de vapor de sandía
+    if (state === 'play' && abT > 0 && curAb().kind === 'vapor') {   // neblina de vapor del IQOS
       const k = Math.min(1, (curAb().dur - abT) * 4, abT * 3);
       const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.15, W / 2, H / 2, H * 0.75);
       g.addColorStop(0, 'rgba(255,200,230,0)'); g.addColorStop(1, `rgba(255,170,215,${0.6 * k})`);
