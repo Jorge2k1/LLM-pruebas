@@ -225,7 +225,9 @@
 
   const CHARS = [
     { name: 'Adriana', girl: true, hair: '#7a4520', skin: '#fbd3b0', role: 'Frita crujiente',
-      desc: 'Pide agua del grifo en la terraza y lo llama «detox». Lleva tan bien lo de ser tiesa que ya da clases.' },
+      desc: 'Pide agua del grifo en la terraza y lo llama «detox». Eso sí, el Haikos de sandía no lo suelta ni para dormir.',
+      ability: { kind: 'vapor', name: 'Caladita de Haikos', icon: '💨', dur: 3.5, cd: 26, shout: '¡UNA CALADITA Y A FLIPAR!',
+        desc: 'Le pega una calada al Haikos y todo va a cámara lenta durante 3,5 s (el tráfico, no el récord). Se recarga en 26 s.' } },
     { name: 'Berta', girl: true, hair: '#c0392b', skin: '#f1c27d', role: 'Frita a 180 °C', moto: true,
       desc: 'Lleva tres meses «a punto de cobrar». Como no le llega para el coche, va en su moto lila, que tampoco ha terminado de pagar.',
       ability: { kind: 'arcen', name: 'Por el arcén', icon: '🏍️', dur: 4, cd: 22, shout: '¡¡APARTA, LILA!!',
@@ -233,7 +235,7 @@
     { name: 'Amalia', girl: true, hair: '#c9a456', skin: '#f6caa0', role: 'Reina del Bizum',
       desc: 'Divide la cuenta hasta el último céntimo, con la propina incluida. Te manda un Bizum de 0,40 € y se queda tan ancha.',
       ability: { kind: 'escudo', name: 'Bizum blindado', icon: '🛡️', dur: 4, cd: 30, shout: '¡HOSTIA, EL RETROVISOR!',
-        desc: 'Durante 4 s aguanta UN golpe: ese coche revienta y ella solo pierde el retrovisor. Se recarga en 30 s.' } },
+        desc: 'Durante 4 s aguanta hasta 3 golpes: los coches revientan y ella va perdiendo piezas. Se recarga en 30 s.' } },
     { name: 'Borja', girl: false, hair: '#3b2412', skin: '#f1c27d', role: 'Frito de bar',
       desc: 'Dice que «invierte en cripto». En realidad está más frito que una croqueta del bar de abajo, y con menos relleno.' },
     { name: 'Jorge', girl: false, hair: '#1f1f26', skin: '#d99b6c', role: 'El Frito Mayor',
@@ -251,7 +253,8 @@
   buildPeople();
 
   let state = 'menu', dist = 0, v = 25, t = 0, cars = [], parts = [];
-  let abT = 0, abCd = 0, abGrace = 0, booms = [], shout = null;
+  let abT = 0, abCd = 0, abGrace = 0, booms = [], shout = null, shieldHits = 0;
+  const SLOW = 0.45;   // velocidad del mundo durante la caladita
   let crashDist = 0, player, shake = 0, crashT = 0, best = 0, newRecord = false, puffT = 0, crash = null, lastKm = 0;
 
   const $ = id => document.getElementById(id);
@@ -577,7 +580,7 @@
   function useAbility() {
     const ab = curAb();
     if (state !== 'play' || !ab || abT > 0 || abCd > 0) return;
-    abT = ab.dur; shake = Math.max(shake, 6);
+    abT = ab.dur; shake = Math.max(shake, 6); shieldHits = 3;
     shout = { text: ab.shout, t: 0 };
     for (let i = 0; i < 18; i++) {
       const a = i / 18 * 6.283;
@@ -999,7 +1002,12 @@
     if (state === 'pause' || state === 'over') return;
     t += dt;
     if (state === 'play') {
-      gt += dt; v = Vat(gt); dist = Pat(gt);
+      const vap = abT > 0 && curAb().kind === 'vapor', gdt = vap ? dt * SLOW : dt;   // cámara lenta: el juego entero va más despacio
+      gt += gdt; v = Vat(gt); dist = Pat(gt);
+      if (vap && Math.random() < dt * 30) {
+        const cols = ['#ffffff', '#ffd6e8', '#c8f7d4', '#ffe0f0'];
+        parts.push({ k: 'vape', x: player.x + (Math.random() - .5) * 40, y: PY + (Math.random() - .3) * 60, vx: (Math.random() - .5) * 90, vy: 30 + Math.random() * 60, life: 1.6, max: 1.6, r: 10 + Math.random() * 10, c: cols[Math.random() * 4 | 0] });
+      }
       spawnTraffic();
       if (zoneBanner > 0) zoneBanner -= dt;
       if (news) { news.t -= dt; if (news.t <= 0) news = null; }
@@ -1019,8 +1027,8 @@
           const shield = abT > 0 && curAb().kind === 'escudo';
           if (shield || abGrace > 0) {
             c.dead = true; addBurst(cx, sy, 26); shake = Math.max(shake, 12); booms.push({ x: cx, y: sy, t: 0 });
-            if (shield) {   // el escudo aguanta un solo golpe: adiós retrovisor
-              endAbility(); abGrace = 0.4;
+            if (shield) {   // el escudo aguanta 3 golpes; en cada uno sale volando una pieza
+              if (--shieldHits <= 0) { endAbility(); abGrace = 0.4; } else abGrace = 0.15;
               const sx = cx < player.x ? -1 : 1;
               parts.push({ k: 'mirror', x: player.x + sx * 22, y: PY - 20, vx: sx * 260, vy: -320, life: 1.1, max: 1.1, r: 0, a: 0 });
             }
@@ -1046,6 +1054,7 @@
       p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt;
       if (p.k === 'spark') { p.vx *= 0.96; p.vy = p.vy * 0.96 + 200 * dt; }
       if (p.k === 'mirror') { p.vy += 900 * dt; p.a += dt * 14; }
+      if (p.k === 'vape') { p.vx *= 0.97; p.vy *= 0.97; }
     }
     parts = parts.filter(p => p.life > 0);
   }
@@ -1397,7 +1406,7 @@
     ctx.beginPath(); ctx.arc(-12, -17, 6, Math.PI * 1.05, Math.PI * 1.95); ctx.strokeStyle = '#1e1e1e'; ctx.lineWidth = 3; ctx.stroke();
     const spd = clamp((v - 25) / 70, 0, 1);
     for (const p of PEOPLE) drawHead(p, spd);
-    if (abT > 0 && !(abT < 1.2 && Math.sin(t * 28) < 0)) {
+    if (abT > 0 && curAb().kind === 'escudo' && !(abT < 1.2 && Math.sin(t * 28) < 0)) {
       const pu = 1 + Math.sin(t * 10) * 0.04;
       ctx.beginPath(); ctx.ellipse(0, 0, 50 * pu, 78 * pu, 0, 0, 6.283);
       ctx.fillStyle = 'rgba(255,214,64,.22)'; ctx.fill();
@@ -1413,7 +1422,8 @@
   function drawParts() {
     for (const p of parts) {
       const a = clamp(p.life / p.max, 0, 1);
-      if (p.k === 'puff') { ctx.globalAlpha = a * 0.45; circ(p.x, p.y, p.r + (1 - a) * 12, '#e8e8e8'); }
+      if (p.k === 'vape') { ctx.globalAlpha = a * 0.55; circ(p.x, p.y, p.r + (1 - a) * 34, p.c); }
+      else if (p.k === 'puff') { ctx.globalAlpha = a * 0.45; circ(p.x, p.y, p.r + (1 - a) * 12, '#e8e8e8'); }
       else if (p.k === 'mirror') {
         ctx.globalAlpha = Math.min(1, a * 2); ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a);
         fillRR(-3, -2, 14, 4, 2, '#2b2b2b'); fillRR(8, -9, 16, 18, 6, '#ffffff', '#2b2b2b', 2.5); fillRR(11, -6, 10, 12, 4, '#a8dcef');
@@ -1483,6 +1493,12 @@
     for (const c of cars) if (c.kind !== 'works') drawTraffic(c);
     drawWarnings();
     drawArcenUI();
+    if (state === 'play' && abT > 0 && curAb().kind === 'vapor') {   // neblina de vapor de sandía
+      const k = Math.min(1, (curAb().dur - abT) * 4, abT * 3);
+      const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.15, W / 2, H / 2, H * 0.75);
+      g.addColorStop(0, 'rgba(255,200,230,0)'); g.addColorStop(1, `rgba(255,170,215,${0.6 * k})`);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    }
     drawParts();
     drawPlayer();
     for (const b of booms) {
