@@ -250,7 +250,7 @@
 
   let state = 'menu', dist = 0, v = 25, t = 0, cars = [], parts = [];
   let abT = 0, abCd = 0, abGrace = 0, booms = [];
-  let player, shake = 0, crashT = 0, best = 0, newRecord = false, puffT = 0, crash = null, lastKm = 0;
+  let crashDist = 0, player, shake = 0, crashT = 0, best = 0, newRecord = false, puffT = 0, crash = null, lastKm = 0;
 
   const $ = id => document.getElementById(id);
   const menuEl = $('menu'), overEl = $('over'), selEl = $('select'), plEl = $('players');
@@ -370,6 +370,41 @@
       } }) }),
     };
   }
+  /* Ranking propio cuando el juego está publicado en Vercel (función /api/ranking). Mismo formato que Firebase. */
+  function apiAdapter(base) {
+        const req = async (id, opt) => {
+      let r;
+      try { r = await fetch(base + (id ? '?id=' + encodeURIComponent(id) : ''), Object.assign({ headers: { 'Content-Type': 'application/json' }, cache: 'no-store' }, opt)); }
+      catch (e) { throw { code: 'unavailable' }; }
+      if (r.status === 507) throw { code: 'quota_exceeded' };
+      if (r.status === 404 || r.status === 503) throw { code: 'invalid_argument' };   // no hay ranking en este sitio
+      if (!r.ok) throw { code: 'unavailable' };
+      return r.json();
+    };
+    let poke = null;
+    return {
+      noDelete: true,
+      doc: path => { const id = path.split('/').pop(); return {
+        set: b => req(id, { method: 'PUT', body: JSON.stringify(b) }).then(() => { if (poke) poke(); }),
+        delete: () => Promise.resolve(),
+      }; },
+      collection: () => ({ limit: () => ({ onSnapshot(next, err) {
+        let last = null, dead = false, fails = 0, iv = 0;
+        const pull = async () => {
+          if (dead) return;
+          try {
+            const d = (await req()) || {}; fails = 0;
+            const j = JSON.stringify(d);
+            if (j !== last) { last = j; next({ docs: Object.keys(d).map(id => ({ id, exists: true, data: () => d[id] })) }); }
+          } catch (e) {
+            if (e.code === 'invalid_argument' || ++fails >= 4) { dead = true; clearInterval(iv); if (err) err(e); }
+          }
+        };
+        iv = setInterval(pull, 6000); poke = pull; pull();
+        return () => { dead = true; clearInterval(iv); };
+      } }) }),
+    };
+  }
   function startRemote(d) {
     remote = d;
     const timer = setTimeout(() => { if (!sharedOk) { why = 'offline'; refreshUI(); } }, 10000);
@@ -389,7 +424,10 @@
   function connectShared() {
     if (FIREBASE_URL && typeof fetch === 'function') { why = 'loading'; startRemote(fbAdapter(FIREBASE_URL)); return; }
     const cl = window.claude;
-    if (!cl || typeof cl.use !== 'function') return;
+    if (!cl || typeof cl.use !== 'function') {
+      if (/^https?:$/.test(location.protocol) && typeof fetch === 'function') { why = 'loading'; startRemote(apiAdapter('/api/ranking')); }
+      return;
+    }
     why = 'loading';
     Promise.all([cl.use('db'), cl.use('user')]).then(async ([d, u]) => {
       if (!d) { why = 'none'; refreshUI(); return; }
@@ -467,7 +505,8 @@
       b.onclick = () => usePlayer(p);
       const del = el('button', 'pdel', '✕'); del.type = 'button'; del.title = 'Borrar a ' + p.name; del.setAttribute && del.setAttribute('aria-label', 'Borrar a ' + p.name);
       del.onclick = () => { confirmId = p.id; renderPlayers(); };
-      row.append(b, del); plist.appendChild(row);
+      if (mode === 'shared' && remote && remote.noDelete) row.append(b); else row.append(b, del);
+      plist.appendChild(row);
     });
     const pill = $('modePill');
     pill.textContent = mode === 'shared' ? '🌐 RANKING COMPARTIDO' : why === 'loading' ? '⏳ CONECTANDO…' : '📱 RANKING DE ESTE DISPOSITIVO';
@@ -869,13 +908,13 @@
     crash = { x: (player.x + carX(c)) / 2, y: (PY + carY(c)) / 2 };
     crash.dir = carX(c) > player.x ? -1 : 1;
     addBurst(crash.x, crash.y, 34);
-    const d = Math.floor(dist);
+    const d = Math.floor(dist); crashDist = d;
     newRecord = d > best && d > 0;
     if (prof) { prof.games++; if (d > prof.best) prof.best = d; best = prof.best; savePlayer(prof); }
     else if (newRecord) best = d;
   }
   function showOver() {
-    const d = Math.floor(dist);
+    const d = crashDist;
     $('overDist').textContent = d;
     const phrase =
       d < 250 ? 'Ni ha dado tiempo a calentar el aceite.' :
