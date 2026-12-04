@@ -12,7 +12,13 @@ Un descapotable blanco con 5 colegas (Adriana, Berta, Amalia, Borja, Jorge) esqu
 **Incorporación** (`planRamp`, `spawnRamp`, `drawRamps`): ramal en el carril −1 o NL (fuera de `blk`, no es tuyo). Sus coches (`c.ramp`) entran por una curva y se incorporan al carril exterior antes del final; en ese carril, el 65 % de los coches se apartan hacia dentro.
 
 **Velocidad**: `V0` (inicial) y `accel(v)`. Acelera fuerte al principio, luego más suave, sin tope.
-- **Personajes**: array `CHARS` (nombre, pelo, piel, descripción y `ability` opcional). Solo Amalia tiene habilidad: "Bizum blindado", 5 s de inmunidad con 25 s de recarga, botón `#abBtn` o tecla ESPACIO. Funciones `useAbility()` y `abUI()`.
+- **Personajes**: array `CHARS` (nombre, pelo, piel, descripción y `ability` opcional con `kind`, `dur`, `cd`, `shout`). Botón `#abBtn` o tecla ESPACIO. Funciones `useAbility()`, `endAbility()` y `abUI()`.
+  - Adriana `vapor`: cámara lenta (el mundo × `SLOW`).
+  - Berta `carril` (va en moto): durante 5 s `spl` pasa a 1, los carriles exteriores se apartan `SPL` px hacia fuera y aparecen los carriles moto 0.5 y 4.5 (`MOTO_LANES`, `laneX` admite carriles fraccionarios). Dentro de ellos no choca. Al cerrarse, `endAbility` la mete en el carril vecino con salida (`laneAlive`, misma búsqueda `backward` del validador); si no hay ninguno, el carril aguanta 0,3 s más (hasta 10 veces). `adoptLane` añade ese carril a `prevReach` para que los tramos nuevos le dejen salida.
+  - Amalia `escudo`: aguanta 3 golpes en 4 s.
+  - Borja `puente`: `startBridge()` pone un puente levadizo (`bridge`, hojas de `BR_L` m) justo encima de la pantalla. Los coches visibles se apartan a los lados y frenan antes del puente (`c.pk`, que cambia `pos` y `carX`); los de más allá se borran. El generador se reinicia como al empezar la partida, y la dificultad usa `DM(m)`: metros desde el salto × `DM_RATE` (1,5). `overBridge` impide que salgan coches nuevos encima del puente o de la ría. Dibujo: `drawBridge` (ría, bateas, percebeiro) y salto con `jumpH()`.
+  - Jorge: sin habilidad.
+- **Ranking sin conexión**: cada partida se guarda en `loc.pending` (localStorage) y solo se borra cuando el servidor confirma (`flushPending`). Se reintenta en cada lectura del ranking, al volver la red (`online`) y cada 20 s (`reconnect`). Si el juego pasó a modo local por falta de red, `loc.link` recuerda el id compartido del jugador para subir sus partidas después.
 - **Jugadores y ranking**: perfiles con récord. Usa la base de datos de la página de Claude (`window.claude.use('db')`) si está disponible y, si no, `localStorage`. La constante `FIREBASE_URL` permite usar una Realtime Database de Firebase por REST; vacía = desactivado. Funciones: `savePlayer`, `addPlayer`, `removePlayer`, `connectShared`, `renderPlayers`.
 - **Pantallas**: `state` = `menu | players | select | play | pause | crash | over`.
 
@@ -49,7 +55,7 @@ Inspirado en Crossy Road: el tráfico está vivo y hay que calcular el momento, 
 **Pruebas hechas**: un bot que lo sabe todo sobrevivió 8 de 8 partidas hasta 7 km (la salida existe siempre). Un bot "humano" que solo ve la pantalla y reacciona en 0,2 s llega a una mediana de ~1,9 km (con la versión anterior, ~4,6 km). Con 0,3 s de reacción, ~1,1 km (antes, ~1,5 km).
 
 ## Cosas pendientes que pidió el usuario
-- Habilidades para el resto de personajes (solo Amalia tiene).
+- Habilidad para Jorge.
 - (Hecho) Dificultad tipo Crossy Road. Se puede seguir afinando con los parámetros de arriba.
 - Revisar en pantalla real los tamaños tras pasar a 6 carriles (coches y carteles de KM).
 

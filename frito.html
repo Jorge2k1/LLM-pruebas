@@ -212,7 +212,13 @@
   }
   fit();
   if (typeof addEventListener === 'function') addEventListener('resize', fit);
-  const laneX = i => ROAD_L + LANE * i + LANE / 2;
+  // Carriles de moto de Berta: con spl = 1 los carriles exteriores se apartan hacia fuera y queda un carril
+  // nuevo en mitad de cada lado (entre el 0 y el 1, y entre el 4 y el 5). Los carriles .5 son esos.
+  let spl = 0;
+  const SPL = 60;
+  const laneX0 = i => ROAD_L + LANE * i + LANE / 2 + (i <= 0 ? -SPL : i >= NL - 1 ? SPL : 0) * spl;
+  const laneX = i => { const f = Math.floor(i); return f === i ? laneX0(i) : laneX0(f) + (laneX0(f + 1) - laneX0(f)) * (i - f); };
+  const MOTO_LANES = [0.5, NL - 1.5];
   const GR = ROAD_L - 14;   // ancho útil del arcén para árboles y casas
   const FONT = '"Titan One","Arial Black",Impact,sans-serif';
   const V0 = 38;   // velocidad inicial (≈ 91 km/h en el marcador)
@@ -230,14 +236,16 @@
         desc: 'Le pega una calada al IQOS y todo va a cámara lenta durante 3,5 s (el tráfico, no el récord). Se recarga en 26 s.' } },
     { name: 'Berta', girl: true, hair: '#c0392b', skin: '#f1c27d', role: 'Frita a 180 °C', moto: true,
       desc: 'Lleva tres meses «a punto de cobrar». Como no le llega para el coche, va en su moto lila, que tampoco ha terminado de pagar.',
-      ability: { kind: 'arcen', name: 'Por el arcén', icon: '🏍️', dur: 4, cd: 22, shout: '¡¡APARTA, LILA!!',
-        desc: 'Durante 4 s puede salirse a los arcenes, donde no hay coches. Al acabar tiene que volver a la carretera (si sigue fuera, se mete sola). Se recarga en 22 s.' } },
+      ability: { kind: 'carril', name: 'Carril moto', icon: '🏍️', dur: 5, cd: 26, shout: '¡¡APARTA, LILA!!',
+        desc: 'Durante 5 s se abren dos carriles vacíos solo para ella, uno en mitad de cada lado de la carretera. Tiene que ir ella hasta ellos. Al cerrarse, la moto se mete sola en el carril de al lado más seguro. Se recarga en 26 s.' } },
     { name: 'Amalia', girl: true, hair: '#c9a456', skin: '#f6caa0', role: 'Reina del Bizum',
       desc: 'Divide la cuenta hasta el último céntimo, con la propina incluida. Te manda un Bizum de 0,40 € y se queda tan ancha.',
       ability: { kind: 'escudo', name: 'Bizum blindado', icon: '🛡️', dur: 4, cd: 30, shout: '¡HOSTIA, EL RETROVISOR!',
         desc: 'Durante 4 s aguanta hasta 3 golpes: los coches revientan y ella va perdiendo piezas. Se recarga en 30 s.' } },
     { name: 'Borja', girl: false, hair: '#3b2412', skin: '#f1c27d', role: 'Frito de bar',
-      desc: 'Dice que «invierte en cripto». En realidad está más frito que una croqueta del bar de abajo, y con menos relleno.' },
+      desc: 'Dice que «invierte en cripto». En realidad está más frito que una croqueta del bar de abajo, y con menos relleno.',
+      ability: { kind: 'puente', name: 'Puente da ría', icon: '🌉', dur: 3, cd: 45, shout: '¡¡CARALLO, A POR PERCEBES!!',
+        desc: 'Se levanta un puente levadizo sobre la ría, los coches se apartan y Borja salta por encima. Al aterrizar el tráfico vuelve a empezar desde fácil (aunque se complica más rápido que la primera vez). Se recarga en 45 s.' } },
     { name: 'Jorge', girl: false, hair: '#1f1f26', skin: '#d99b6c', role: 'El Frito Mayor',
       desc: 'Se ha montado un videojuego entero porque no le llegaba para comprarse uno. Visionario, cabecilla y tieso a partes iguales.' },
   ];
@@ -253,7 +261,7 @@
   buildPeople();
 
   let state = 'menu', dist = 0, v = 25, t = 0, cars = [], parts = [];
-  let abT = 0, abCd = 0, abGrace = 0, booms = [], shout = null, shieldHits = 0;
+  let abT = 0, abDur = 1, abCd = 0, abGrace = 0, booms = [], shout = null, shieldHits = 0;
   const SLOW = 0.45;   // velocidad del mundo durante la caladita
   let crashDist = 0, player, shake = 0, crashT = 0, best = 0, newRecord = false, puffT = 0, crash = null, lastKm = 0;
 
@@ -277,6 +285,10 @@
     if (raw) { const d = JSON.parse(raw); if (d && Array.isArray(d.players)) loc = d; }
   } catch (e) { canSave = false; }
   loc.players = loc.players.filter(p => p && typeof p.name === 'string').map(p => cleanP(p.id, p));
+  // Partidas pendientes de subir al ranking compartido. Se guardan en el móvil hasta que el servidor las confirma,
+  // así no se pierde ninguna si se va la conexión (avión, metro…) o se cierra la pestaña antes de tiempo.
+  if (!loc.pending || typeof loc.pending !== 'object') loc.pending = {};
+  if (!loc.link || typeof loc.link !== 'object') loc.link = {};   // jugador local → su id en el ranking compartido
   function saveLoc() { if (!canSave) return; try { localStorage.setItem(DB_KEY, JSON.stringify(loc)); } catch (e) { canSave = false; } }
 
   // mode: 'shared' (ranking de todos) | 'local' (este dispositivo). why: none | loading | ok | readonly | offline
@@ -289,19 +301,39 @@
   function remoteFail(e) {
     const code = e && e.code;
     if (code === 'quota_exceeded') { flash('El ranking compartido está lleno: borrad algún jugador.'); return; }
-    if (code === 'unavailable' || code === 'resource_exhausted') { flash('No se pudo guardar en el ranking compartido. Se volverá a intentar en la próxima partida.'); return; }
+    if (code === 'unavailable' || code === 'resource_exhausted') { flash('Sin conexión: la partida queda guardada en este móvil y se subirá sola al ranking cuando vuelva la red.'); return; }
     goLocal('readonly');
   }
-  function pushRemote(p) {
-    if (!remote) return;
-    const ref = remote.doc('ranking/' + p.id), body = { name: p.name, best: p.best, char: p.char, games: p.games, t: Date.now() };
-    chain = chain.then(() => ref.set(body)).catch(remoteFail);
+  function queuePending(id, p) {
+    const q = loc.pending[id] || {};
+    loc.pending[id] = { name: q.name || p.name, best: Math.max(q.best || 0, p.best), char: p.char, games: Math.max(q.games || 0, p.games) };
+    saveLoc();
   }
+  let flushing = false;
+  function flushPending() {   // sube lo pendiente; solo se borra del móvil cuando el servidor dice que lo tiene
+    if (!remote || flushing) return;
+    const ids = Object.keys(loc.pending);
+    if (!ids.length) return;
+    flushing = true;
+    for (const id of ids) {
+      const b = Object.assign({}, loc.pending[id]), ref = remote.doc('ranking/' + id);
+      chain = chain.then(() => ref.set(Object.assign({}, b, { t: Date.now() }))).then(() => {
+        const q = loc.pending[id];
+        if (q && q.best <= b.best && q.games <= b.games) { delete loc.pending[id]; saveLoc(); }
+      });
+    }
+    chain = chain.catch(remoteFail).then(() => { flushing = false; });
+  }
+  function pushRemote(p) { queuePending(p.id, p); flushPending(); }
   function upsertShared(p) {
     const i = shared.findIndex(q => q.id === p.id), c = Object.assign({}, p);
     if (i >= 0) shared[i] = c; else shared.push(c);
   }
-  function savePlayer(p) { if (mode === 'shared') { upsertShared(p); pushRemote(p); } else saveLoc(); }
+  function savePlayer(p) {
+    if (mode === 'shared') { upsertShared(p); pushRemote(p); return; }
+    const sid = loc.link[p.id];   // jugador del ranking que ha seguido sin conexión: se sube cuando vuelva
+    if (sid) { queuePending(sid, p); flushPending(); } else saveLoc();
+  }
   function addPlayer(name) {
     if (mode === 'shared') { const p = cleanP(docId(name), { name, best: 0, char: chosen, games: 0 }); upsertShared(p); pushRemote(p); return p; }
     const p = cleanP(Date.now().toString(36) + Math.random().toString(36).slice(2, 6), { name, best: 0, char: chosen, games: 0 });
@@ -309,7 +341,7 @@
   }
   function removePlayer(p) {
     if (mode === 'shared') {
-      shared = shared.filter(q => q.id !== p.id);
+      shared = shared.filter(q => q.id !== p.id); delete loc.pending[p.id]; saveLoc();
       const ref = remote.doc('ranking/' + p.id);
       chain = chain.then(() => ref.delete()).catch(remoteFail);
     } else { loc.players = loc.players.filter(q => q.id !== p.id); saveLoc(); }
@@ -322,6 +354,7 @@
         let lp = loc.players.find(q => keyOf(q.name) === keyOf(prof.name));
         if (!lp) { lp = cleanP(prof.id, prof); loc.players.push(lp); }
         lp.best = Math.max(lp.best, prof.best); lp.char = prof.char; lp.games = Math.max(lp.games, prof.games);
+        loc.link[lp.id] = prof.id; queuePending(prof.id, prof);
         prof = lp; saveLoc();
       }
     }
@@ -416,7 +449,12 @@
     d.collection('ranking').limit(500).onSnapshot(snap => {
       clearTimeout(timer);
       shared = snap.docs.filter(x => x.exists).map(x => cleanP(x.id, x.data()));
-      if (!sharedOk) { sharedOk = true; if (why === 'loading' || why === 'offline') why = 'ok'; }
+      for (const id of Object.keys(loc.pending)) {   // lo que aún no ha llegado al servidor también cuenta
+        const q = loc.pending[id], r = shared.find(x => x.id === id);
+        if (!r) shared.push(cleanP(id, q)); else { r.best = Math.max(r.best, q.best); r.games = Math.max(r.games, q.games); }
+      }
+      flushPending();
+      sharedOk = true; if (why === 'loading' || why === 'offline') why = 'ok';
       maybeShared();
       if (mode === 'shared' && prof) {
         const r = shared.find(q => q.id === prof.id);
@@ -426,6 +464,10 @@
       refreshUI();
     }, () => { clearTimeout(timer); remote = null; goLocal('offline'); });
   }
+  // si se cayó la conexión, se reintenta sola (al volver la red y cada 20 s)
+  const reconnect = () => { if (!remote && why === 'offline' && state !== 'play') connectShared(); };
+  if (typeof addEventListener === 'function') addEventListener('online', reconnect);
+  setInterval(reconnect, 20000);
   function connectShared() {
     if (FIREBASE_URL && typeof fetch === 'function') { why = 'loading'; startRemote(fbAdapter(FIREBASE_URL)); return; }
     const cl = window.claude;
@@ -520,7 +562,7 @@
       mode === 'shared' ? 'Todos los que juegan a este Frito ven este ranking y suben aquí sus récords, cada uno desde su móvil.' :
       why === 'loading' ? 'Conectando con el ranking compartido…' :
       why === 'readonly' ? 'Tu cuenta puede jugar pero no guardar en el ranking compartido, así que se guarda en este dispositivo. Pide a quien te pasó el juego que revise el ranking online.' :
-      why === 'offline' ? 'No hay conexión con el ranking compartido. De momento se guarda en este dispositivo.' :
+      why === 'offline' ? 'No hay conexión con el ranking compartido. Tus partidas se guardan en este móvil y se suben solas en cuanto vuelva la red.' :
       canSave ? 'Los nombres y récords se guardan en este navegador. Para competir, jugad todos en el mismo dispositivo.'
               : 'Ojo: este navegador no deja guardar datos. Los récords se perderán al cerrar la página.';
     const up = $('btnUpload'), nLoc = loc.players.filter(p => p.best > 0).length;
@@ -581,23 +623,54 @@
     const ab = curAb();
     if (state !== 'play' || !ab || abT > 0 || abCd > 0) return;
     abT = ab.dur; shake = Math.max(shake, 6); shieldHits = 3;
+    if (ab.kind === 'puente') abT = startBridge();
+    abDur = abT;
     shout = { text: ab.shout, t: 0 };
     for (let i = 0; i < 18; i++) {
       const a = i / 18 * 6.283;
       parts.push({ k: 'spark', x: player.x, y: PY, vx: Math.cos(a) * 220, vy: Math.sin(a) * 220, life: 0.5, max: 0.5, c: i & 1 ? '#ffd23f' : '#fff6b0', r: 4 });
     }
   }
-  const onArcen = () => abT > 0 && curAb() && curAb().kind === 'arcen';
+  const abOn = k => abT > 0 && curAb() && curAb().kind === k;
+  const motoOpen = () => abOn('carril');
   const isMoto = () => !!CHARS[chosen].moto;
+  const inMotoLane = () => player.lane % 1 !== 0;
   function move(d) {
-    if (state !== 'play') return;
-    const out = onArcen() ? 1 : 0;   // con «Por el arcén» los arcenes cuentan como carril -1 y NL
-    player.lane = clamp(player.lane + d, -out, NL - 1 + out);
+    if (state !== 'play' || abOn('puente')) return;   // en el puente vas lanzado: no se gira
+    if (motoOpen()) {   // con el carril moto hay 8 carriles: 0, moto, 1, 2, 3, 4, moto, 5
+      const L = [0, MOTO_LANES[0], 1, 2, 3, 4, MOTO_LANES[1], NL - 1];
+      const i = L.indexOf(player.lane);
+      player.lane = L[clamp(i + d, 0, L.length - 1)];
+    } else player.lane = clamp(Math.round(player.lane) + d, 0, NL - 1);
   }
+  // ¿desde el carril l hay salida ahora mismo? (misma búsqueda que valida el tráfico)
+  function laneAlive(l) {
+    const k0 = Math.ceil(gt / DT) + 1, k1 = Math.min(Math.round(genT / DT) - 2, k0 + 160);
+    for (let k = k0 - 8; k < k0; k++) if (blk[l][k]) return false;
+    if (k1 <= k0) return true;
+    return !!backward(k0, k1, prevC || 10)[l];
+  }
+  // a partir de ahora el validador cuenta con que estás en el carril l: los tramos nuevos te dejarán salida
+  function adoptLane(l) {
+    if (!prevReach) return;
+    const kL = Math.ceil(gt / DT) + 1, k1 = prevK0 + prevReach.length / NL - 1;
+    if (k1 <= kL) return;
+    let c = prevC; for (const h of cHist) if (h[0] >= kL - 200) c = Math.max(c, h[1]);
+    const R = forward(kL, k1, c, [[0, l]]).R;
+    for (let k = Math.max(kL, prevK0); k <= k1; k++) for (let q = 0; q < NL; q++) if (R[(k - kL) * NL + q]) prevReach[(k - prevK0) * NL + q] = 1;
+  }
+  let motoExt = 0;
   function endAbility() {
     const ab = curAb() || { cd: 0 };
-    abT = 0; abCd = ab.cd;
-    if (ab.kind === 'arcen' && (player.lane < 0 || player.lane >= NL)) player.lane = clamp(player.lane, 0, NL - 1);   // se acabó el arcén: a la carretera
+    if (ab.kind === 'carril' && inMotoLane()) {   // se cierra el carril moto: al carril de al lado con salida
+      const a = Math.floor(player.lane), b = a + 1, near = Math.abs(player.x - laneX(a)) <= Math.abs(player.x - laneX(b)) ? [a, b] : [b, a];
+      const pick = near.find(laneAlive);
+      if (pick === undefined && motoExt < 10) { motoExt++; abT = 0.3; return; }   // aún no hay hueco: el carril aguanta un poco más
+      player.lane = pick ?? near[0]; abGrace = pick === undefined ? 1 : 0.5;
+      adoptLane(player.lane);
+    }
+    abT = 0; abCd = ab.cd; motoExt = 0;
+    if (ab.kind === 'puente') { abGrace = 0.6; zoneBanner = 2.8; }
   }
   addEventListener('keydown', e => {
     const k = e.key;
@@ -681,9 +754,15 @@
   const GAPMIN = 1.5;                      // separación mínima entre dos coches del mismo carril (m)
   const CH = 1, BAND = 1.8, EXT = 1.4, LEAD = 13;
   const CD = 0.75;                         // lo que tarda un coche en cambiar de carril (s)
-  const pos = (c, T) => c.y0 + c.s * (T - c.tm);
+  const pos = (c, T) => {
+    const k = c.pk;   // coche que se aparta para el puente de Borja: frena hasta pararse
+    if (!k) return c.y0 + c.s * (T - c.tm);
+    const u = Math.min(T - k.T, k.ts);
+    return u < 0 ? k.p + k.v * u : k.p + k.v * u - Math.sign(k.v) * k.a * u * u / 2;
+  };
   const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
   const carX = c => {
+    if (c.pk) return c.pk.x0 + (c.pk.x1 - c.pk.x0) * smooth((gt - c.pk.T) / 0.8);
     let x = c.to < 0 ? laneX(c.lane) : laneX(c.lane) + (laneX(c.to) - laneX(c.lane)) * smooth((gt - c.tc) / c.cd);
     if (c.ramp) { const y = pos(c, gt); if (y < c.ramp.M1) x += (c.ramp.side ? 1 : -1) * Math.min(140, (c.ramp.M1 - y) * PPM * 0.55); }   // entra por la curva del ramal
     return x;
@@ -815,14 +894,14 @@
   function planAmbulance(T0) {
     if (amb && amb.tg > T0 - 5) return;
     amb = null;
-    if (T0 < nextAmbT || ramp(Pat(T0), 'amb') <= 0) return;
+    if (T0 < nextAmbT || ramp(DM(Pat(T0)), 'amb') <= 0) return;
     const tm = T0 + 5.5;
     for (const L of LANES.slice().sort(() => Math.random() - 0.5)) {
       const a = makeCar(L, tm, 'amb', Vat(tm) + 22, 'van');
       a.color = '#ffffff';
-      if (cars.some(o => !o.dead && o.tg > a.te - 1 && lanesOf(o).includes(L) && clash(a, o))) continue;
+      if (overBridge(a) || cars.some(o => !o.dead && o.tg > a.te - 1 && lanesOf(o).includes(L) && clash(a, o))) continue;
       cars.push(a); markCar(a, 1); amb = a;
-      nextAmbT = tm + 18 + Math.random() * 16 - 10 * ramp(Pat(T0), 'amb') * difAt(Pat(T0));
+      nextAmbT = tm + 18 + Math.random() * 16 - 10 * ramp(DM(Pat(T0)), 'amb') * difAt(DM(Pat(T0)));
       return;
     }
   }
@@ -831,12 +910,12 @@
   function planZip(T0) {
     if (zip && zip.tg > T0 - 3) return;
     zip = null;
-    if (T0 < nextZipT || ramp(Pat(T0), 'zip') <= 0) return;
+    if (T0 < nextZipT || ramp(DM(Pat(T0)), 'zip') <= 0) return;
     const L = 110 + Math.random() * 150, tm = T0 + 3 + (L / 2 + 8) / Vat(T0 + 3);
     for (const E of (Math.random() < 0.5 ? [0, NL - 1] : [NL - 1, 0])) {
       const z = makeCar(E, tm, 'closure', 0, 'closure', L);
       z.w = LANE - 6;
-      if (cars.some(o => !o.dead && o.tg > z.te - 1 && lanesOf(o).includes(E) && clash(z, o))) continue;
+      if (overBridge(z) || cars.some(o => !o.dead && o.tg > z.te - 1 && lanesOf(o).includes(E) && clash(z, o))) continue;
       cars.push(z); markCar(z, 1); zip = z;
       nextZipT = tm + 20 + Math.random() * 20;
       return;
@@ -847,7 +926,7 @@
   function planRamp(T0) {
     if (rampEv && Pat(T0) < rampEv.M2 + 80) return;
     rampEv = null;
-    if (T0 < nextRampT || ramp(Pat(T0), 'ramp') <= 0) return;
+    if (T0 < nextRampT || ramp(DM(Pat(T0)), 'ramp') <= 0) return;
     const side = Math.random() < 0.5 ? 0 : 1, M2 = Pat(T0 + 6), Lr = 150 + Math.random() * 100;
     rampEv = { side, lane: side ? NL : -1, edge: side ? NL - 1 : 0, M1: M2 - Lr, M2, next: T0, sp: (0.25 + 0.15 * Math.random()) * Vat(T0 + 6) };
     ramps.push(rampEv);
@@ -874,14 +953,14 @@
     for (let l = 0; l < NL; l++) {
       const st = lanesSt[l];
       for (let guard = 0; guard < 60 && st.next < T1; guard++) {
-        const tm = st.next, m = Pat(tm), d = difAt(m), zp = zoneParams(m), vt = Vat(tm);
+        const tm = st.next, m = Pat(tm), dm = DM(m), d = difAt(dm), zp = zoneParams(dm), vt = Vat(tm);
         if (tm >= st.until) newLaneSpeed(st, tm, zp);
         let kind = st.intent;
         if (!kind) {
           const r = Math.random();
-          const pK = (0.015 + 0.035 * d) * (zp.kami ? 1 + 9 * zp.kami : 1) * ramp(m, 'kami');
-          const pB = (0.008 + 0.02 * d) * zp.broken * ramp(m, 'broken');
-          const pW = zp.works ? (0.05 + 0.05 * d) * ramp(m, 'works') : 0;
+          const pK = (0.015 + 0.035 * d) * (zp.kami ? 1 + 9 * zp.kami : 1) * ramp(dm, 'kami');
+          const pB = (0.008 + 0.02 * d) * zp.broken * ramp(dm, 'broken');
+          const pW = zp.works ? (0.05 + 0.05 * d) * ramp(dm, 'works') : 0;
           kind = r < pK ? 'kami' : r < pK + pB ? 'broken' : r < pK + pB + pW ? 'works' : 'car';
           if (kind !== 'car') { st.intent = kind; st.tries = 0; }
         }
@@ -895,13 +974,14 @@
           c = makeCar(l, tm, kind, nearAmb ? st.s * 0.7 : st.s, pickType());
           // los del carril exterior se apartan hacia dentro antes de la incorporación
           const courtesy = rampEv && l === rampEv.edge && m > rampEv.M2 - 60 && m < rampEv.M2 + 90;
-          const pLC = courtesy ? 0.65 : (0.06 + 0.2 * d) * zp.lc * ramp(m, 'lc');
+          const pLC = courtesy ? 0.65 : (0.06 + 0.2 * d) * zp.lc * ramp(dm, 'lc');
           if (Math.random() < pLC && c.tm - 0.45 > c.te + 1.1) {
             const dirs = courtesy ? [rampEv.side ? l - 1 : l + 1] : [l - 1, l + 1].filter(n => n >= 0 && n < NL);
             c.to = dirs[Math.random() * dirs.length | 0];
             c.tc = c.te + 1.1 + Math.random() * (c.tm - 0.45 - c.te - 1.1);
           }
         }
+        if (overBridge(c)) { st.next += 0.12; if (st.intent && ++st.tries > 30) st.intent = null; continue; }
         const touches = new Set(lanesOf(c));
         const bad = cars.some(o => !o.dead && o.tg > c.te - 1 && lanesOf(o).some(L => touches.has(L)) && clash(c, o));
         if (bad && kind === 'car' && c.to < 0 && [amb, zip].some(ob => ob && !ob.dead && ob.lane === l && yieldTo(c, ob))) { accept(c); continue; }
@@ -920,7 +1000,7 @@
           const gap = Math.random() < tight ? Math.random() * 0.1
             : (0.14 + 0.2 * (1 - d)) + -Math.log(1 - Math.random() * 0.999) * (1.15 - 0.8 * d) / zp.dens;
           const front = (6 + PHALF + MARGIN) / Math.max(5, vt - st.s);
-          const intro = 1 + 1.3 * clamp(1 - m / 450, 0, 1);   // los primeros metros, más suaves
+          const intro = 1 + 1.3 * clamp(1 - dm / 450, 0, 1);   // los primeros metros, más suaves
           const calm = amb && tm > amb.tm + 0.5 && tm < amb.tm + 4.5 ? 1.9 : 1;   // tras la ambulancia, respiro
           st.next = Math.max(c.fb, c.tm) + Math.min(gap * intro * calm, 5) + front + (kind === 'kami' || kind === 'works' ? 0.4 : 0);
         }
@@ -966,9 +1046,9 @@
      (y que tenían futuro con el tráfico que ya existía) deben seguir teniendo alguna salida. Así los
      callejones sin salida son cortos (se ven venir en pantalla) y no hay trampas escondidas más allá. */
   function genChunk() {
-    const T0 = genT, T1 = T0 + CH, d = difAt(Pat(T0));
+    const T0 = genT, T1 = T0 + CH, d = difAt(DM(Pat(T0)));
     const c = Math.ceil((0.24 - 0.08 * d) / DT);   // margen para acertar un cambio: 0,24 s → 0,16 s
-    const k0 = prevReach ? Math.max(prevK0, Math.round((T0 - BAND) / DT)) : 0, k1 = Math.round((T1 + EXT) / DT);
+    const k0 = prevReach ? Math.max(prevK0, Math.round((T0 - BAND) / DT)) : Math.round(T0 / DT), k1 = Math.round((T1 + EXT) / DT);
     let seeds = [];
     if (prevReach) {
       const off = k0 - prevK0, rows = Math.max(c, prevC) + 1;
@@ -995,16 +1075,65 @@
     prevReach = res.R; prevK0 = k0; prevC = c; genT = T1; cHist.push([k0, c]);
     cars = cars.filter(o => !o.dead);
   }
+  // --- Borja: puente levadizo sobre la ría. Los coches se apartan, Borja salta y el tráfico vuelve a empezar ---
+  const BR_L = 30;            // largo de cada hoja del puente (m)
+  const DM_RATE = 1.5;        // tras el salto, la dificultad vuelve a subir 1,5 veces más rápido que la primera vez
+  let bridge = null, dmAt = -1;
+  // metros "de dificultad": los reales, o desde el último salto (empezando de cero y subiendo más rápido)
+  const DM = m => dmAt < 0 ? m : Math.min(m, Math.max(0, m - dmAt) * DM_RATE);
+  function timeAt(m) { let lo = gt, hi = gt + 60; for (let i = 0; i < 40; i++) { const x = (lo + hi) / 2; if (Pat(x) < m) lo = x; else hi = x; } return hi; }
+  // un coche nuevo no puede verse encima del puente ni de la ría
+  function overBridge(c) {
+    const b = bridge;
+    if (!b) return false;
+    const lo = Math.max(c.te, b.t0), hi = Math.min(c.tg, b.tGone);
+    if (lo > hi) return false;
+    return Math.min(pos(c, lo), pos(c, hi)) - c.lenM / 2 < b.H2 + 6;
+  }
+  function startBridge() {
+    const H1 = dist + (PY + 100) / PPM, H2 = H1 + 2 * BR_L;
+    const tLand = timeAt(H2), tEnd = timeAt(H2 + 4);
+    bridge = { H1, H2, t0: gt, tGone: timeAt(H2 + 10 + (H - PY + 40) / PPM), landed: false };
+    // los coches que hay en pantalla se apartan a los lados y frenan antes del puente; los de más allá ni se ven
+    const top = dist + (PY + 10) / PPM, placed = [[], []];
+    const list = cars.filter(c => !c.dead).sort((a, b) => pos(a, gt) - pos(b, gt));
+    for (const c of list) {
+      const p0 = pos(c, gt), x0 = carX(c);
+      c.tg = Math.min(c.tg, gt - 1);   // ya no cuentan para el generador
+      if (c.kind === 'amb' || p0 - c.lenM / 2 > top) { c.dead = true; continue; }
+      if (c.kind === 'works' || c.kind === 'closure') continue;
+      const v0 = c.s, room = H1 - 4 - (p0 + c.lenM / 2);
+      const a = v0 > 0 ? (room > 0.5 ? Math.max(v0 * v0 / (2 * room), 9) : 1e4) : 30;
+      let side = x0 < player.x - 10 ? 0 : x0 > player.x + 10 ? 1 : player.x < W / 2 ? 1 : 0;
+      if (side === 0 && player.x < 200) side = 1;
+      if (side === 1 && player.x > W - 200) side = 0;
+      const ts = Math.abs(v0) / a, pStop = p0 + v0 * ts / 2, lo = Math.min(p0, pStop) - c.lenM / 2 - 1, hi = Math.max(p0, pStop) + c.lenM / 2 + 1;
+      let slot = 0;
+      while (slot < 2 && placed[side].some(q => q.slot === slot && q.lo < hi && q.hi > lo)) slot++;
+      placed[side].push({ slot, lo, hi });
+      const x1 = side ? ROAD_R - 34 + slot * 60 : ROAD_L + 34 - slot * 60;
+      c.pk = { T: gt, p: p0, v: v0, a, ts, x0, x1, side: side ? 1 : -1 };
+      c.to = -1;
+    }
+    // el tráfico vuelve a empezar al otro lado, como al principio de la partida
+    dmAt = H2;
+    genT = gt; prevReach = null; blk = LANES.map(() => []);
+    amb = null; zip = null; rampEv = null; nextAmbT = 0; nextZipT = 0; nextRampT = 0; zoneIdx = 0; zoneBanner = 0;
+    const zp = zoneParams(0);
+    lanesSt = LANES.map(() => { const st = { next: tLand + 0.8 + Math.random() * 2.2, intent: null, tries: 0 }; newLaneSpeed(st, st.next, zp); return st; });
+    return tEnd - gt;
+  }
   function resetTraffic() {
     kinV = [V0]; kinP = [0]; cHist = []; gt = 0; genT = 0; prevReach = null; prevK0 = 0; prevC = 0; removedCars = 0; keptCars = 0;
     blk = LANES.map(() => []);
+    bridge = null; dmAt = -1; spl = 0;
     planZones(); zoneIdx = 0; zoneBanner = 0; amb = null; nextAmbT = 0; newsIdx = 0; news = null; zip = null; nextZipT = 0; rampEv = null; nextRampT = 0; ramps = [];
     const zp = zoneParams(0);
     lanesSt = LANES.map(() => { const st = { next: 1.6 + Math.random() * 2.2, intent: null, tries: 0 }; newLaneSpeed(st, 0, zp); return st; });
   }
   function spawnTraffic() {
     while (genT < gt + LEAD) genChunk();
-    if (zoneIdx + 1 < zones.length && dist >= zones[zoneIdx + 1].start) { zoneIdx++; zoneBanner = 2.8; }
+    if (zoneIdx + 1 < zones.length && DM(dist) >= zones[zoneIdx + 1].start) { zoneIdx++; zoneBanner = 2.8; }
   }
   const carY = c => PY - (pos(c, gt) - dist) * PPM;
   reset();
@@ -1050,7 +1179,7 @@
 
   /* ---------- actualización ---------- */
   function update(dt) {
-    if (state === 'menu' || state === 'select' || state === 'players') { dist += 30 * dt; t += dt; player.x += (laneX(2) - player.x) * Math.min(1, dt * 6); player.lane = 2; return; }
+    if (state === 'menu' || state === 'select' || state === 'players') { spl = 0; dist += 30 * dt; t += dt; player.x += (laneX(2) - player.x) * Math.min(1, dt * 6); player.lane = 2; return; }
     if (state === 'pause' || state === 'over') return;
     t += dt;
     if (state === 'play') {
@@ -1061,6 +1190,12 @@
         parts.push({ k: 'vape', x: player.x + (Math.random() - .5) * 40, y: PY + (Math.random() - .3) * 60, vx: (Math.random() - .5) * 90, vy: 30 + Math.random() * 60, life: 1.6, max: 1.6, r: 10 + Math.random() * 10, c: cols[Math.random() * 4 | 0] });
       }
       spawnTraffic();
+      spl += clamp((motoOpen() ? 1 : 0) - spl, -dt * 3.5, dt * 3.5);   // el carril moto se abre y se cierra
+      if (bridge && !bridge.landed && dist >= bridge.H2) {   // aterrizaje
+        bridge.landed = true; shake = Math.max(shake, 14);
+        for (let i = 0; i < 16; i++) { const a = Math.PI * (i / 15); parts.push({ k: 'spark', x: player.x, y: PY + 30, vx: Math.cos(a) * 240, vy: Math.sin(a) * 90, life: 0.5, max: 0.5, c: i & 1 ? '#d9d2c0' : '#ffffff', r: 5 }); }
+      }
+      if (bridge && dist > bridge.H2 + 10 + (H - PY + 60) / PPM) bridge = null;
       if (zoneBanner > 0) zoneBanner -= dt;
       if (news) { news.t -= dt; if (news.t <= 0) news = null; }
       if (shout) shout.t += dt;
@@ -1068,7 +1203,7 @@
       player.rot = clamp((tx - player.x) * 0.006, -0.25, 0.25);
       player.x += (tx - player.x) * Math.min(1, dt * 19);   // cambio de carril más rápido
       puffT -= dt;
-      if (puffT <= 0) { puffT = 0.05; parts.push({ k: 'puff', x: player.x + (Math.random() - .5) * 18, y: PY + 62 * PSCALE, vx: (Math.random() - .5) * 20, vy: 90 + v * 2, life: 0.55, max: 0.55, r: 4 }); }
+      if (puffT <= 0 && !jumpH()) { puffT = 0.05; parts.push({ k: 'puff', x: player.x + (Math.random() - .5) * 18, y: PY + 62 * PSCALE, vx: (Math.random() - .5) * 20, vy: 90 + v * 2, life: 0.55, max: 0.55, r: 4 }); }
       if (abT > 0) { abT -= dt; if (abT <= 0) endAbility(); }
       else if (abCd > 0) abCd = Math.max(0, abCd - dt);
       if (abGrace > 0) abGrace -= dt;
@@ -1077,7 +1212,8 @@
         const cx = carX(c), sy = carY(c);
         if (Math.abs(player.x - cx) < (isMoto() ? 14 : 26) * PSCALE + c.w / 2 - 4 && Math.abs(PY - sy) < 50 * PSCALE + c.len / 2 - 6) {
           const shield = abT > 0 && curAb().kind === 'escudo';
-          if (shield || abGrace > 0) {
+          if (motoOpen() && inMotoLane() && Math.abs(player.x - laneX(player.lane)) < 22) continue;   // el carril moto es suyo
+          if (shield || abOn('puente') || abGrace > 0) {
             c.dead = true; addBurst(cx, sy, 26); shake = Math.max(shake, 12); booms.push({ x: cx, y: sy, t: 0 });
             if (shield) {   // el escudo aguanta 3 golpes; en cada uno sale volando una pieza
               if (--shieldHits <= 0) { endAbility(); abGrace = 0.4; } else abGrace = 0.15;
@@ -1201,18 +1337,32 @@
     }
   }
   function drawRoad() {
-    ctx.fillStyle = '#3b3e47'; ctx.fillRect(ROAD_L, 0, ROAD_R - ROAD_L, H);
-    for (let i = 0; i < NL; i++) { if (i & 1) { ctx.fillStyle = 'rgba(255,255,255,.025)'; ctx.fillRect(ROAD_L + LANE * i, 0, LANE, H); } }
+    const e = SPL * spl, RL = ROAD_L - e, RR = ROAD_R + e;   // con el carril moto abierto la carretera se ensancha
+    ctx.fillStyle = '#3b3e47'; ctx.fillRect(RL, 0, RR - RL, H);
+    for (let i = 0; i < NL; i++) { if (i & 1) { ctx.fillStyle = 'rgba(255,255,255,.025)'; ctx.fillRect(laneX(i) - LANE / 2, 0, LANE, H); } }
     const off = (dist * PPM) % 80;
     for (let y = -80; y < H + 80; y += 40) {
       const alt = (Math.round((y - 0) / 40) & 1) === 0;
       ctx.fillStyle = alt ? '#e9e9e9' : '#d63a2f';
       const yy = y + off;
-      ctx.fillRect(ROAD_L - 10, yy, 10, 40); ctx.fillRect(ROAD_R, yy, 10, 40);
+      ctx.fillRect(RL - 10, yy, 10, 40); ctx.fillRect(RR, yy, 10, 40);
     }
-    ctx.fillStyle = '#f2f2f2'; ctx.fillRect(ROAD_L + 6, 0, 4, H); ctx.fillRect(ROAD_R - 10, 0, 4, H);
-    ctx.fillStyle = 'rgba(255,255,255,.85)';
-    for (let i = 1; i < NL; i++) for (let y = -80; y < H + 80; y += 80) ctx.fillRect(ROAD_L + LANE * i - 2, y + off, 4, 40);
+    ctx.fillStyle = '#f2f2f2'; ctx.fillRect(RL + 6, 0, 4, H); ctx.fillRect(RR - 10, 0, 4, H);
+    for (let i = 1; i < NL; i++) {
+      const a = laneX(i - 1) + LANE / 2, b = laneX(i) - LANE / 2;
+      if (b - a > 6) {   // carril moto: lila, con líneas continuas y una moto pintada
+        ctx.save(); ctx.globalAlpha = 0.55 + 0.15 * Math.sin(t * 8);
+        ctx.fillStyle = '#8e5bd6'; ctx.fillRect(a, 0, b - a, H); ctx.restore();
+        ctx.fillStyle = '#e6d6ff'; ctx.fillRect(a - 2, 0, 4, H); ctx.fillRect(b - 2, 0, 4, H);
+        if (b - a > 34) {
+          ctx.font = `22px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          for (let y = (dist * PPM) % 260 - 260; y < H + 260; y += 260) ctx.fillText('🏍️', (a + b) / 2, y);
+        }
+        continue;
+      }
+      ctx.fillStyle = 'rgba(255,255,255,.85)';
+      for (let y = -80; y < H + 80; y += 80) ctx.fillRect((a + b) / 2 - 2, y + off, 4, 40);
+    }
   }
 
   /* ---------- dibujo: coches ---------- */
@@ -1221,6 +1371,7 @@
     const hl = c.len / 2, TP = 200, inner = c.lane === 0 ? ROAD_L + LANE : ROAD_R - LANE, outer = c.lane === 0 ? ROAD_L : ROAD_R;
     if (y + hl < -40 || y - hl > H + 40) return;
     ctx.save();
+    ctx.translate(laneX(c.lane) - (ROAD_L + LANE * c.lane + LANE / 2), 0);   // sigue al carril si se aparta
     ctx.beginPath(); ctx.moveTo(outer, y + hl); ctx.lineTo(inner, y + hl - TP); ctx.lineTo(inner, y - hl + TP * 0.6); ctx.lineTo(outer, y - hl); ctx.closePath();
     ctx.fillStyle = '#4a4d55'; ctx.fill();
     ctx.save(); ctx.clip(); ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 7;
@@ -1245,6 +1396,7 @@
       if (yT > H + 50 || yB + 400 < 0) continue;
       ctx.save();
       if (R.side) { ctx.translate(W, 0); ctx.scale(-1, 1); }   // el derecho es el izquierdo en espejo
+      ctx.translate(-SPL * spl, 0);
       const xo = ROAD_L - LANE + 2, xi = ROAD_L;
       ctx.fillStyle = '#3b3e47';
       ctx.beginPath(); ctx.moveTo(xi, yT); ctx.lineTo(xo, yT + TP); ctx.lineTo(xo, yB); ctx.lineTo(xi, yB); ctx.closePath(); ctx.fill();
@@ -1260,6 +1412,89 @@
       ctx.fillRect(xi - 2, yDash, 5, yB - yDash);
       for (let yy = yT; yy < yDash; yy += 50) ctx.fillRect(xi - 2, yy, 5, 26);
       ctx.restore();
+    }
+  }
+  // altura del salto de Borja (0 en el suelo, 1 en lo más alto, sobre la ría)
+  const jumpH = () => { const b = bridge; if (!b) return 0; const u = (dist - b.H1) / (b.H2 - b.H1); return u > 0 && u < 1 ? Math.sin(Math.PI * u) : 0; };
+  function drawBridge() {
+    const b = bridge;
+    if (!b) return;
+    const y1 = PY - (b.H1 - dist) * PPM, y2 = PY - (b.H2 - dist) * PPM;   // y1: orilla de aquí; y2: la de enfrente
+    if (y2 > H + 80 || y1 < -80) return;
+    const o = smooth((gt - b.t0 - 0.15) / 1.1), th = 0.95 * o, Lp = BR_L * Math.cos(th) * PPM, cx = W / 2, hw = (ROAD_R - ROAD_L) / 2;
+    ctx.save();
+    // la ría
+    const g = ctx.createLinearGradient(0, y2, 0, y1);
+    g.addColorStop(0, '#1d6a98'); g.addColorStop(0.5, '#2b8bbd'); g.addColorStop(1, '#1d6a98');
+    ctx.fillStyle = g; ctx.fillRect(0, y2, W, y1 - y2);
+    ctx.strokeStyle = 'rgba(255,255,255,.32)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (let i = 0; i < 9; i++) {
+      const yy = y2 + (i + 0.5) * (y1 - y2) / 9;
+      for (let x = (i * 53 + t * 26) % 90 - 90; x < W; x += 90) { ctx.beginPath(); ctx.moveTo(x, yy); ctx.quadraticCurveTo(x + 12, yy - 6, x + 24, yy); ctx.stroke(); }
+    }
+    // bateas de mejillón
+    for (const [bx, k] of [[14, 0.26], [20, 0.66], [W - 84, 0.18], [W - 90, 0.5]]) {
+      const by = y2 + (y1 - y2) * k - 26 + Math.sin(t * 1.4 + bx) * 2;
+      ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(bx + 5, by + 6, 70, 52);
+      fillRR(bx, by, 70, 52, 4, '#8a5a2b', '#3d2410', 2.5);
+      ctx.strokeStyle = '#5c3a1a'; ctx.lineWidth = 2;
+      for (let q = 1; q < 5; q++) { ctx.beginPath(); ctx.moveTo(bx + q * 14, by + 3); ctx.lineTo(bx + q * 14, by + 49); ctx.stroke(); }
+      for (let q = 1; q < 4; q++) { ctx.beginPath(); ctx.moveTo(bx + 3, by + q * 13); ctx.lineTo(bx + 67, by + q * 13); ctx.stroke(); }
+      for (const [fx, fy] of [[4, 4], [66, 4], [4, 48], [66, 48]]) circ(bx + fx, by + fy, 4, '#f4f4f4', '#3d2410', 1);
+    }
+    // percebeiro en su roca, con la ola rompiendo
+    const rx = W - 52, ry = y1 - 70;
+    const wave = (t * 0.7) % 1;
+    ctx.globalAlpha = 0.6 * (1 - wave); ell(rx, ry, 30 + wave * 26, 22 + wave * 18, '#ffffff'); ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.moveTo(rx - 30, ry + 8); ctx.lineTo(rx - 20, ry - 16); ctx.lineTo(rx + 2, ry - 22); ctx.lineTo(rx + 26, ry - 10); ctx.lineTo(rx + 30, ry + 12); ctx.lineTo(rx + 6, ry + 20); ctx.lineTo(rx - 18, ry + 18); ctx.closePath();
+    ctx.fillStyle = '#4a4a4f'; ctx.fill(); ctx.strokeStyle = '#26262a'; ctx.lineWidth = 2.5; ctx.stroke();
+    for (const [px, py] of [[-12, 6], [-4, 12], [10, 8], [16, -2]]) { circ(rx + px, ry + py, 3.2, '#c8b59a', '#5b4a35', 1); }   // percebes
+    ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(rx + 2, ry - 6); ctx.lineTo(rx - 22, ry + 16); ctx.stroke();   // rapeta
+    ell(rx + 4, ry - 4, 8, 11, '#151515');                     // neopreno
+    fillRR(rx + 9, ry - 6, 9, 12, 3, '#ff7b1c', '#2b2b2b', 1);   // bolsa de percebes
+    circ(rx + 4, ry - 15, 6, '#f1c27d', '#2b2b2b', 1.4);
+    ctx.beginPath(); ctx.arc(rx + 4, ry - 16, 6, Math.PI, 0); ctx.fillStyle = '#ffd23f'; ctx.fill();   // casco
+    // orillas de roca
+    for (const yy of [y2, y1]) {
+      ctx.fillStyle = '#9a8a6c'; ctx.fillRect(0, yy - 7, W, 14);
+      for (let x = 6; x < W; x += 22) circ(x, yy + ((x * 7) % 5) - 2, 7, '#7d6e55');
+    }
+    // las dos hojas del puente levadizo, levantándose
+    const leaf = (yH, dir) => {   // dir: -1 la de aquí (crece hacia arriba), 1 la de enfrente
+      const yT = yH + dir * Lp, ws = 1 + 0.14 * Math.sin(th);
+      const lg = ctx.createLinearGradient(0, yH, 0, yT); lg.addColorStop(0, '#3b3e47'); lg.addColorStop(1, o > 0.05 ? '#62677a' : '#3b3e47');
+      if (o > 0.05) { ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(cx - hw * ws, yT, hw * 2 * ws, dir * -1 * -34 * Math.sin(th)); }   // sombra sobre el agua
+      ctx.beginPath(); ctx.moveTo(cx - hw - 10, yH); ctx.lineTo(cx + hw + 10, yH); ctx.lineTo(cx + (hw + 10) * ws, yT); ctx.lineTo(cx - (hw + 10) * ws, yT); ctx.closePath();
+      ctx.fillStyle = '#c0392b'; ctx.fill();   // barandilla
+      ctx.beginPath(); ctx.moveTo(cx - hw, yH); ctx.lineTo(cx + hw, yH); ctx.lineTo(cx + hw * ws, yT); ctx.lineTo(cx - hw * ws, yT); ctx.closePath();
+      ctx.fillStyle = lg; ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.8)';
+      for (let i = 1; i < NL; i++) {
+        const xa = cx + (-hw + LANE * i), xb = cx + (-hw + LANE * i) * ws;
+        for (let q = 0; q < 6; q += 2) { const u0 = q / 6, u1 = (q + 1) / 6; ctx.beginPath(); ctx.moveTo(xa + (xb - xa) * u0 - 2, yH + (yT - yH) * u0); ctx.lineTo(xa + (xb - xa) * u0 + 2, yH + (yT - yH) * u0); ctx.lineTo(xa + (xb - xa) * u1 + 2, yH + (yT - yH) * u1); ctx.lineTo(xa + (xb - xa) * u1 - 2, yH + (yT - yH) * u1); ctx.fill(); }
+      }
+      if (o > 0.05) {   // borde con franjas de peligro
+        ctx.save(); ctx.beginPath(); ctx.rect(cx - hw * ws, Math.min(yT, yT - dir * 12), hw * 2 * ws, 12); ctx.clip();
+        ctx.fillStyle = '#ffd23f'; ctx.fillRect(cx - hw * ws, yT - 14, hw * 2 * ws, 28); ctx.fillStyle = '#1e1e1e';
+        for (let x = cx - hw * ws - 20; x < cx + hw * ws; x += 24) { ctx.beginPath(); ctx.moveTo(x, yT + 14); ctx.lineTo(x + 12, yT + 14); ctx.lineTo(x + 24, yT - 14); ctx.lineTo(x + 12, yT - 14); ctx.fill(); }
+        ctx.restore();
+      }
+    };
+    leaf(y1, -1); leaf(y2, 1);
+    // torretas con semáforo en rojo en la orilla de aquí
+    for (const sx of [-1, 1]) {
+      const tx = cx + sx * (hw + 26);
+      fillRR(tx - 14, y1 - 6, 28, 40, 5, '#d8d8d8', '#2b2b2b', 2.5);
+      fillRR(tx - 14, y2 - 34, 28, 40, 5, '#d8d8d8', '#2b2b2b', 2.5);
+      circ(tx, y1 + 12, 8, Math.sin(t * 12) > 0 ? '#ff3d2e' : '#6b1a12', '#2b2b2b', 2);
+    }
+    ctx.restore();
+    // cartel azul de la ría
+    if (y1 + 70 > 0 && y1 < H + 40) {
+      const sx = ROAD_L - 46;
+      fillRR(sx - 40, y1 + 20, 80, 44, 6, '#1d4fa3', '#ffffff', 3);
+      ctx.font = `12px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+      ctx.fillText('RÍA DE', sx, y1 + 34); ctx.fillText('AROUSA', sx, y1 + 50);
     }
   }
   function drawWorks(c, x, y) {
@@ -1314,7 +1549,8 @@
     if (y < -150 || y > H + 150) return;
     const w = c.w, L = c.len, hl = L / 2, hw = w / 2;
     ctx.save(); ctx.translate(x, y);
-    if (c.to >= 0) ctx.rotate((c.to - c.lane) * 0.22 * Math.sin(Math.PI * clamp((gt - c.tc) / c.cd, 0, 1)));
+    if (c.pk) ctx.rotate(c.pk.side * 0.3 * Math.sin(Math.PI * clamp((gt - c.pk.T) / 0.8, 0, 1)));
+    else if (c.to >= 0) ctx.rotate((c.to - c.lane) * 0.22 * Math.sin(Math.PI * clamp((gt - c.tc) / c.cd, 0, 1)));
     if (c.kind === 'kami') ctx.rotate(Math.PI);
     ell(4, 6, hw + 4, hl + 3, 'rgba(0,0,0,.28)');
     ctx.fillStyle = '#141414';
@@ -1342,6 +1578,7 @@
       for (const yy of [-hl + 5, hl - 5]) { circ(sx * (hw - 2), yy, 7, 'rgba(255,170,0,.45)'); circ(sx * (hw - 2), yy, 4.5, '#ffb000', '#2b2b2b', 1); }
     }
     // averiado: warnings y humo
+    if (c.pk && c.kind !== 'broken' && blink) for (const sx of [-1, 1]) for (const yy of [-hl + 5, hl - 5]) { circ(sx * (hw - 2), yy, 7, 'rgba(255,170,0,.45)'); circ(sx * (hw - 2), yy, 4.5, '#ffb000', '#2b2b2b', 1); }
     if (c.kind === 'broken') {
       if (blink) for (const sx of [-1, 1]) for (const yy of [-hl + 5, hl - 5]) { circ(sx * (hw - 2), yy, 7, 'rgba(255,170,0,.45)'); circ(sx * (hw - 2), yy, 4.5, '#ffb000', '#2b2b2b', 1); }
       for (let i = 0; i < 3; i++) { const k = (t * 0.9 + i / 3 + c.seed) % 1; ctx.globalAlpha = 0.5 * (1 - k); circ(Math.sin(i * 2 + t) * 6, -hl + 10 - k * 40, 6 + k * 12, '#cfcfcf'); }
@@ -1473,16 +1710,12 @@
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#e63b1f'; ctx.fillText(shout.text, 0, 2);
     ctx.restore();
   }
-  function drawArcenUI() {
-    if (!onArcen() || state !== 'play') return;
-    // los arcenes se iluminan mientras se puede ir por ellos
-    ctx.save(); ctx.globalAlpha = 0.32 + 0.1 * Math.sin(t * 8); ctx.fillStyle = '#b48cf0';
-    ctx.fillRect(laneX(-1) - LANE / 2 + 6, 0, LANE - 12, H); ctx.fillRect(laneX(NL) - LANE / 2 + 6, 0, LANE - 12, H);
-    ctx.restore();
-    if (abT < 1.3 && (player.lane < 0 || player.lane >= NL) && Math.sin(t * 22) > -0.3) {
+  function drawMotoUI() {
+    if (!motoOpen() || state !== 'play') return;
+    if (abT < 1.3 && inMotoLane() && Math.sin(t * 22) > -0.3) {
       ctx.save(); ctx.font = `20px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.lineWidth = 6; ctx.strokeStyle = '#2a0e04'; ctx.strokeText('¡VUELVE A LA CARRETERA!', W / 2, PY + 92);
-      ctx.fillStyle = '#ffd23f'; ctx.fillText('¡VUELVE A LA CARRETERA!', W / 2, PY + 92);
+      ctx.lineWidth = 6; ctx.strokeStyle = '#2a0e04'; ctx.strokeText('¡SE CIERRA EL CARRIL MOTO!', W / 2, PY + 92);
+      ctx.fillStyle = '#ffd23f'; ctx.fillText('¡SE CIERRA EL CARRIL MOTO!', W / 2, PY + 92);
       ctx.restore();
     }
   }
@@ -1492,8 +1725,10 @@
       drawMoto(); ctx.restore();
       return;
     }
-    ctx.save(); ctx.translate(player.x, PY); ctx.rotate(player.rot); ctx.scale(PSCALE, PSCALE);
-    ell(4, 7, 36, 66, 'rgba(0,0,0,.3)');
+    const jh = state === 'menu' ? 0 : jumpH(), js = 1 + 0.45 * jh;   // salto de Borja: sube, crece y la sombra se aleja
+    if (jh) ell(player.x + 6 + 46 * jh, PY + 8 + 64 * jh, 30, 54, 'rgba(0,0,0,.25)');
+    ctx.save(); ctx.translate(player.x, PY - 34 * jh); ctx.rotate(player.rot - 0.06 * jh); ctx.scale(PSCALE * js, PSCALE * js);
+    if (!jh) ell(4, 7, 36, 66, 'rgba(0,0,0,.3)');
     for (const [sx, sy] of [[-1, -36], [1, -36], [-1, 38], [1, 38]]) fillRR(sx * 33 - 4.5, sy - 12, 9, 24, 3, '#141414');
     fillRR(-31, -59, 62, 118, 20, '#ffffff', '#2b2b2b', 3);
     ctx.strokeStyle = '#d6dbe0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-18, -44); ctx.quadraticCurveTo(0, -50, 18, -44); ctx.stroke();
@@ -1589,10 +1824,11 @@
     drawRoad();
     drawRamps();
     drawSigns(mMin, mMax);
+    drawBridge();
     for (const c of cars) if (c.kind === 'works' || c.kind === 'closure') drawTraffic(c);
     for (const c of cars) if (c.kind !== 'works' && c.kind !== 'closure') drawTraffic(c);
     drawWarnings();
-    drawArcenUI();
+    drawMotoUI();
     if (state === 'play' && abT > 0 && curAb().kind === 'vapor') {   // neblina de vapor del IQOS
       const k = Math.min(1, (curAb().dur - abT) * 4, abT * 3);
       const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.15, W / 2, H / 2, H * 0.75);
@@ -1618,7 +1854,7 @@
   function abUI() {
     const ab = curAb(), show = !!ab && (state === 'play' || state === 'pause' || state === 'crash');
     const st = !show ? 'off' : abT > 0 ? 'act' : abCd > 0 ? 'cd' : 'rdy';
-    const p = !show ? 0 : abT > 0 ? abT / ab.dur : abCd > 0 ? 1 - abCd / ab.cd : 1;
+    const p = !show ? 0 : abT > 0 ? abT / abDur : abCd > 0 ? 1 - abCd / ab.cd : 1;
     const lab = st === 'act' ? abT.toFixed(1) + ' s' : st === 'cd' ? Math.ceil(abCd) + ' s' : 'ESPACIO';
     const key = st + '|' + Math.round(p * 100) + '|' + lab;
     if (key === abKey) return; abKey = key;
